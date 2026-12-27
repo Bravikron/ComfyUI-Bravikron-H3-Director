@@ -1,12 +1,14 @@
 # Bravikron H3 Director · 0.9.0 beta
 
-![Orange robot holding a sign that says Bravikron H3 Director](web/cover.jpg)
+[![Orange robot holding a sign that says Bravikron H3 Director](web/cover.jpg)](https://bravikron.com/h3-director/)
+
+[Watch the demo](https://bravikron.com/h3-director/) · [See it on Civitai](https://civitai.com/models/3096020/bravikron-h3-director)
+
+Made with AI: MiniMax H3 in Bravikron H3 Director.
 
 Make a short video with sound in ComfyUI from a photo and a description, or from text alone.
 
-![Director window with the photo area, Action, Dialogue and Make](web/director.png)
-
-<!-- Short demo clip goes here. -->
+![Director window with the photo area, Action, Dialogue, Make and a finished clip](web/director.png)
 
 **Before you download** — The [MiniMax H3 Community License](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE) excludes the EU, the UK, South Korea and the US. If you are in one of these regions, [request permission from MiniMax](https://platform.minimax.io/h3-license) before use.
 
