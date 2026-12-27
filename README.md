@@ -137,11 +137,13 @@ The three photo tests are in the mode table. We also tested these tasks on the s
 | Task | Time |
 | --- | --- |
 | Pika, text only, 9:16 Medium, 5 s | 152 s |
+| Pika, first and last frame, 16:9 Medium, 7 s, with dialogue | 298 s |
 | Variations, 2 clips, Pika, text only, 9:16 Medium, 5 s each | 156 s and 139 s |
 | Pika, text only, 9:16 Medium, 5 s with one H3 style LoRA at strength 1.1 and a trigger word | 156 s |
 | Quick upscale with all other custom nodes disabled | 3 s |
 | Quick to 1080p, 124 frames | 6 s |
 | AI detail, Balanced, 576 × 1024 to 1080 × 1920, 124 frames in four overlapping parts of 33 | 332 s |
+| AI detail, Balanced, 1024 × 576 to 1920 × 1080, 175 frames | 599 s |
 | Earlier SeedVR2 version, same size and frame count | 667 s |
 | Adjust strength with saved detail | 6 s |
 
