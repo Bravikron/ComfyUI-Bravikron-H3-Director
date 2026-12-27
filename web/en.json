@@ -208,6 +208,7 @@
   "dlLicense": "License",
   "dlH3Ack": "I have read the MiniMax H3 license, including its regional limits and use restrictions.",
   "dlH3Link": "Read the MiniMax H3 license",
+  "dlH3Request": "Request permission",
   "dlManager": "Install ComfyUI-SeedVR2_VideoUpscaler through ComfyUI Manager, then restart ComfyUI.",
   "dlExtensionPage": "SeedVR2 installation guide",
   "dlDownload": "Download",

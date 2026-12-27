@@ -155,6 +155,8 @@ export function createDownloads({ui,el,t,models,fields,selects,library,reload}) 
       consent.checked = false;
       const text = el(line,"span",t.dlH3Ack+" ");
       link(text,t.dlH3Link,h3.license);
+      text.append(" · ");
+      link(text,t.dlH3Request,"https://platform.minimax.io/h3-license");
     }
     const message = el(review,"small",plan.enough ? "" : t.dlSpace);
     const actions = el(review,"div","","tools");

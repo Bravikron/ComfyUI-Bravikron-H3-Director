@@ -8,7 +8,7 @@ Make a short video with sound in ComfyUI from a photo and a description, or from
 
 <!-- Short demo clip goes here. -->
 
-**Before you download** — The [MiniMax H3 Community License](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE) excludes the EU, the UK, South Korea and the US. If you are in one of these regions, contact MiniMax for a separate license before use.
+**Before you download** — The [MiniMax H3 Community License](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE) excludes the EU, the UK, South Korea and the US. If you are in one of these regions, [request permission from MiniMax](https://platform.minimax.io/h3-license) before use.
 
 ## Your first video in 5 steps
 
