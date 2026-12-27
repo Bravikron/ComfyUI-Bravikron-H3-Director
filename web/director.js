@@ -1,0 +1,912 @@
+import { createDownloads } from "./downloads.js";
+import { sizes, modes, settings, profileControls, graph } from "./profiles.js";
+import { createLibrary } from "./library.js";
+import { app } from "../../scripts/app.js";
+import { api } from "../../scripts/api.js";
+
+const type = "BravikronH3Director";
+const labels = fetch(new URL("./en.json", import.meta.url)).then(r => r.json());
+const models = {
+  unet: ["diffusion_models", "minimax_h3_fl2va_pruned_w6a8.safetensors"],
+  clip: ["text_encoders", "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"],
+  video: ["vae", "minimax_h3_video_vae_int8_convrot.safetensors"],
+  audio: ["vae", "minimax_h3_audio_vae_fp32.safetensors"],
+  flex_fl_lora: ["loras", "pika_h3_flex_fl2va_v1_bf16.safetensors"],
+  turbo: ["loras", "minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors"]
+};
+const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
+async function request(path, body) {
+  const options = {cache:"no-store"};
+  if (body) {
+    options.method = "POST";
+    if (body instanceof FormData) options.body = body;
+    else {
+      options.headers = {"Content-Type":"application/json"};
+      options.body = JSON.stringify(body);
+    }
+  }
+  const response = await api.fetchApi(path, options);
+  const raw = await response.text();
+  if (!response.ok) throw Object.assign(new Error(response.status + " " + raw), {http:response.status});
+  return raw ? JSON.parse(raw) : null;
+}
+
+function uuid() {
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 15) | 64;
+  b[8] = (b[8] & 63) | 128;
+  const h = Array.from(b, n => n.toString(16).padStart(2,"0")).join("");
+  return [h.slice(0,8),h.slice(8,12),h.slice(12,16),h.slice(16,20),h.slice(20)].join("-");
+}
+
+function director(t) {
+  const box = document.createElement("dialog");
+  document.body.append(box);
+  const root = document.createElement("div");
+  box.append(root);
+  const ui = root.attachShadow({mode:"open"});
+  const css = document.createElement("link");
+  css.rel = "stylesheet";
+  css.href = new URL("./director.css", import.meta.url).href;
+  ui.append(css);
+  Object.assign(box.style,{background:"#151921",color:"#eef1fa",border:"1px solid #394150",
+    padding:"0",borderRadius:"18px",boxSizing:"border-box",width:"min(1432px,94vw)",maxWidth:"96vw",maxHeight:"92vh",margin:"auto"});
+  function el(parent,tag,text="",cls="") {
+    const item = document.createElement(tag);
+    item.textContent = text;
+    item.className = cls;
+    parent.append(item);
+    return item;
+  }
+  const head = el(ui,"header");
+  const heading = el(head,"strong",t.title);
+  el(heading,"span",t.version,"version");
+  const fresh = el(head,"button",t.newClip,"newClip");
+  fresh.title = t.newClipHint;
+  const notice = el(head,"div","","clearNotice");
+  notice.setAttribute("role","status");
+  notice.hidden = true;
+  el(notice,"span",t.cleared);
+  const undo = el(notice,"button",t.undo);
+  const help = el(head,"button",t.helpIcon,"guideButton");
+  help.title = t.guideTitle;
+  help.setAttribute("aria-label",t.guideTitle);
+  const guide = el(ui,"dialog","","upscaleOptions guide");
+  guide.setAttribute("aria-label",t.guideTitle);
+  el(guide,"strong",t.guideTitle);
+  const steps = el(guide,"ol");
+  for (const step of t.guideSteps) el(steps,"li",step);
+  el(guide,"div",t.newClipHelp,"hint");
+  el(guide,"div",t.guideNote,"hint");
+  const links = el(guide,"div","","tools");
+  const manual = el(links,"a",t.guideLink);
+  manual.href = new URL("./guide.html",import.meta.url).href;
+  manual.target = "_blank";
+  manual.rel = "noopener noreferrer";
+  el(links,"button",t.close).onclick = () => guide.close();
+  help.onclick = () => guide.showModal();
+  const loraError = el(head,"small","","loraError");
+  loraError.setAttribute("role","alert");
+  const make = el(head,"button",t.make,"primary");
+  const stop = el(head,"button",t.stop);
+  const close = el(head,"button","×","close");
+  close.title = t.close;
+  close.setAttribute("aria-label",t.close);
+  close.onclick = () => box.close();
+  const main = el(ui,"main");
+  const left = el(main,"div");
+  const photo = el(left,"button",t.photo,"photo");
+  photo.title = t.photo;
+  const img = el(photo,"img");
+  img.alt = t.crop;
+  img.hidden = true;
+  const picker = el(left,"input");
+  picker.type = "file";
+  picker.accept = "image/png,image/jpeg,image/webp";
+  picker.hidden = true;
+  const right = el(main,"section");
+  const textOnly = el(left,"div",t.textOnly,"info");
+  const clearPhoto = el(left,"button",t.clearPhoto,"clearPhoto");
+  clearPhoto.onclick = () => {
+    draft.photo = draft.lastPhoto = "";
+    draft.same = false;
+    save(); preview(); previewLast(); render(); update();
+  };
+  const info = el(left,"div","","info");
+  const key = type + ".v1." + location.pathname;
+  const read = name => JSON.parse(localStorage.getItem(key+name) || "null");
+  const write = (name,value) => localStorage.setItem(key+name,JSON.stringify(value));
+  const blankClip = () => ({photo:"",mode:"pika",format:"9:16",size:"medium",seconds:5,
+    lastPhoto:"",same:false,action:"",speech:"",variations:1,expert:{},loras:[],seed:newSeed(),locked:false});
+  const draft = {gpu:16,...blankClip(),...read(".draft")};
+  const save = () => write(".draft",draft);
+  const choices = [];
+  photo.setAttribute("aria-label",t.photo);
+  const compact = el(right,"div","","compact");
+  function group(field,values) {
+    const row = el(field === "mode" ? right : compact,"div","","row");
+    if (field === "mode") right.prepend(row);
+    row.setAttribute("role","group");
+    row.setAttribute("aria-label",t[field]);
+    el(row,"span",t[field]);
+    for (const value of values) {
+      const button = el(row,"button",field === "seconds" ? value+t.unit : t[value] || value);
+      button.onclick = () => profile.choose(field,value);
+      choices.push(() => button.setAttribute("aria-pressed",String(draft[field] === value)));
+    }
+  }
+  group("mode",Object.keys(modes));
+  group("format",Object.keys(sizes));
+  group("size",["small","medium","large"]);
+  group("seconds",[3,5,7]);
+  const areas = {};
+  for (const name of ["action","speech"]) {
+    const area = el(el(right,"label",t[name]),"textarea");
+    area.placeholder = t[name+"Hint"];
+    areas[name] = area;
+    area.rows = name === "action" ? 5 : 2;
+    if (name === "action") {
+      const insert = el(right,"button",t.insert,"insert");
+      area.parentElement.before(insert);
+      insert.title = t.lineHint;
+      insert.onmousedown = e => e.preventDefault();
+      insert.onclick = () => {
+        area.setRangeText("[line]",area.selectionStart,area.selectionEnd,"end");
+        area.oninput();
+        area.focus();
+      };
+    }
+    area.value = draft[name] || "";
+    area.oninput = () => { draft[name] = area.value; save(); resizeAction(); };
+    draft[name] = area.value;
+  }
+  el(right,"div",t.lineHint,"hint");
+  const more = el(right,"details");
+  el(more,"summary",t.more);
+  const end = el(more,"div","","end");
+  const last = el(end,"button",t.last,"photo last");
+  last.setAttribute("aria-label",t.last);
+  const lastImg = el(last,"img");
+  lastImg.alt = t.crop;
+  lastImg.hidden = true;
+  const lastPicker = picker.cloneNode();
+  end.append(lastPicker);
+  const tools = el(end,"div");
+  el(tools,"div",t.lastFrame);
+  const same = el(tools,"button",t.same);
+  const clear = el(tools,"button",t.clear);
+  same.title = t.tip_same;
+  same.onclick = () => {
+    draft.same = !draft.same;
+    save(); render(); previewLast();
+  };
+  clear.onclick = () => {
+    draft.same = false; draft.lastPhoto = "";
+    save(); render(); previewLast();
+  };
+  let allLoras = [], dragging = null;
+  const triggerMap = new Map(read(".triggers") || []);
+  const presets = new Map(read(".presets") || []);
+  const presetBar = el(more,"div","","presets");
+  const presetName = el(presetBar,"input");
+  presetName.title = t.tip_preset;
+  presetName.placeholder = t.presetName;
+  presetName.setAttribute("aria-label",t.presetName);
+  const presetList = el(presetBar,"select");
+  presetList.setAttribute("aria-label",t.saved);
+  function listPresets() {
+    presetList.replaceChildren(new Option(t.saved,""));
+    for (const name of presets.keys()) presetList.add(new Option(name,name));
+  }
+  listPresets();
+  presetList.onchange = () => { presetName.value = presetList.value; };
+  el(presetBar,"button",t.savePreset).onclick = () => {
+    const name = presetName.value.trim();
+    if (!name) return presetName.focus();
+    if (presets.has(name) && !window.confirm(t.overwrite)) return;
+    const {mode,format,size,seconds,loras,gpu,variations,expert} = draft;
+    presets.set(name,structuredClone({mode,format,size,seconds,loras,gpu,variations,expert}));
+    write(".presets",[...presets]);
+    listPresets();
+    presetList.value = name;
+  };
+  el(presetBar,"button",t.loadPreset).onclick = () => {
+    const name = presetName.value.trim();
+    if (!presets.has(name)) { presetList.focus(); return; }
+    Object.assign(draft,{gpu:16,variations:1,expert:{}},structuredClone(presets.get(name)),{gpuChosen:true});
+    save(); drawRows(); render();
+  };
+
+  more.querySelector('summary').after(presetBar);
+  const rows = el(more,"div","","rows");
+  const add = el(more,"button",t.add);
+  presetBar.after(rows,add);
+  add.onclick = () => {
+    draft.loras.push({file:"",strength:1,enabled:true,trigger:""});
+    save(); drawRows();
+    rows.lastElementChild.querySelector("input[type=search]").focus();
+  };
+  function reserved(file) {
+    const base = file.split(/[\\/]/).pop();
+    return !!file && (file === selects.turbo?.value || file === selects.flex_fl_lora?.value ||
+      file === draft.turbo || file === draft.flex_fl_lora ||
+      /(?:^|[_. -])(?:turbo(?:h3)?|pika)(?:[_. -]|$)/i.test(base));
+  }
+  function move(from,to) {
+    if (from === null || from === to || to < 0 || to >= draft.loras.length) return;
+    draft.loras.splice(to,0,draft.loras.splice(from,1)[0]);
+    save(); drawRows();
+  }
+  let activeList = null;
+  const checks = new Map(), foreignFiles = new Set();
+  function checkFile(file) {
+    if (!checks.has(file)) {
+      const result = request("/bravikron/h3-director/lora?file="+encodeURIComponent(file))
+        .then(data => {
+          if (checks.get(file) === result && data.foreign) {
+            foreignFiles.add(file);
+            activeList?.mark(file);
+          }
+          return !!data.foreign;
+        }).catch(() => {
+          if (checks.get(file) === result) checks.delete(file);
+          return false;
+        });
+      checks.set(file,result);
+    }
+    return checks.get(file);
+  }
+  // Keep the menu usable while the server reads headers. Limit disk concurrency.
+  let scanning = false;
+  async function scanFiles() {
+    if (scanning || !box.open || !more.open || !allLoras.length) return;
+    scanning = true;
+    const queue = allLoras.filter(file => !reserved(file) && !checks.has(file) && /\.safetensors$/i.test(file));
+    let next = 0;
+    async function worker() {
+      while (next < queue.length && box.open && more.open) await checkFile(queue[next++]);
+    }
+    try { await Promise.all([worker(),worker()]); }
+    finally { scanning = false; }
+  }
+  more.addEventListener("toggle",scanFiles);
+  box.addEventListener("pointerdown",event => {
+    if (activeList && !event.composedPath().includes(activeList.field)) activeList.close();
+  },true);
+  box.addEventListener("close",() => activeList?.close());
+  function drawRows() {
+    loraError.textContent = "";
+    activeList?.close();
+    rows.replaceChildren();
+    const available = allLoras.filter(file => !reserved(file));
+    draft.loras.forEach((entry,index) => {
+      const row = el(rows,"div","","adapter");
+      const handle = el(row,"button","⠿","handle");
+      handle.title = t.drag;
+      handle.draggable = true;
+      handle.ondragstart = e => {
+        dragging = index;
+        e.dataTransfer.setData("text/plain",String(index));
+        e.dataTransfer.effectAllowed = "move";
+      };
+      handle.ondragend = () => { dragging = null; };
+      handle.onkeydown = e => {
+        if (!["ArrowUp","ArrowDown"].includes(e.key)) return;
+        e.preventDefault();
+        const to = index + (e.key === "ArrowUp" ? -1 : 1);
+        move(index,to);
+        rows.children[to]?.querySelector(".handle").focus();
+      };
+      row.ondragover = e => { if (dragging !== null) e.preventDefault(); };
+      row.ondrop = e => {
+        if (dragging === null) return;
+        e.preventDefault(); e.stopPropagation();
+        move(dragging,index); dragging = null;
+      };
+      const toggle = el(row,"input");
+      toggle.type = "checkbox";
+      toggle.title = t.enabled;
+      toggle.checked = entry.enabled;
+      toggle.onchange = () => { loraError.textContent = ""; entry.enabled = toggle.checked; save(); };
+      const field = el(row,"div","","search");
+      const search = el(field,"input");
+      search.type = "search";
+      search.placeholder = t.search;
+      search.value = entry.file;
+      search.title = entry.file || t.search;
+      const menu = el(field,"div","","menu");
+      menu.hidden = true;
+      const trigger = el(row,"input");
+      trigger.placeholder = t.trigger;
+      trigger.title = t.tip_trigger;
+      trigger.value = entry.trigger;
+      trigger.oninput = () => {
+        entry.trigger = trigger.value;
+        if (entry.file) {
+          triggerMap.set(entry.file,entry.trigger);
+          write(".triggers",[...triggerMap]);
+        }
+        save();
+      };
+      const remove = el(row,"button","×","remove");
+      remove.title = t.remove;
+      remove.onclick = () => { draft.loras.splice(index,1); save(); drawRows(); };
+      const slider = el(row,"input","","range");
+      const number = el(row,"input","","weight");
+      for (const control of [slider,number]) {
+        Object.assign(control,{type:control === slider ? "range" : "number", min:"-2",max:"2",
+          step:"0.01",title:t.tip_strength,value:entry.strength.toFixed(2)});
+        control.oninput = () => {
+          if (!control.value || !control.validity.valid) return;
+          entry.strength = Number(control.value);
+          (control === number ? slider : number).value = entry.strength;
+          save();
+        };
+        control.onchange = () => { control.value = entry.strength; };
+      }
+      const warning = el(row,"small");
+      async function inspect() {
+        const file = entry.file;
+        warning.textContent = "";
+        if (!file) return;
+        if (reserved(file)) { warning.textContent = t.reserved; return; }
+        if (!available.includes(file)) {
+          warning.textContent = t.missing.replace("{file}",file).replace("{folder}","loras");
+          return;
+        }
+        if (await checkFile(file) && file === entry.file) warning.textContent = t.foreign;
+      }
+      const options = new Map();
+      let divider;
+      function closeList() {
+        menu.hidden = true;
+        search.value = entry.file;
+        if (activeList?.field === field) activeList = null;
+      }
+      function choose(file) {
+        loraError.textContent = "";
+        if (file !== entry.file) {
+          entry.file = file;
+          trigger.value = entry.trigger = triggerMap.get(file) || "";
+        }
+        search.title = file;
+        closeList();
+        save(); inspect();
+      }
+      function mark(file) {
+        const option = options.get(file);
+        if (!option || option === ui.activeElement || option.matches(":active")) return;
+        divider.hidden = false;
+        menu.append(option);
+      }
+      function suggest(query) {
+        if (activeList?.field !== field) activeList?.close();
+        activeList = {field,close:closeList,mark};
+        menu.replaceChildren();
+        options.clear();
+        divider = el(menu,"span",t.notForH3,"foreignHeading");
+        divider.hidden = true;
+        const needle = query.toLowerCase();
+        for (const file of available) {
+          if (!file.toLowerCase().includes(needle)) continue;
+          const option = el(menu,"button",file);
+          option.type = "button";
+          options.set(file,option);
+          if (foreignFiles.has(file)) divider.hidden = false;
+          else menu.insertBefore(option,divider);
+          option.onmousedown = e => e.preventDefault();
+          option.onclick = e => { e.stopPropagation(); choose(file); };
+        }
+        if (!options.size) el(menu,"span",t.empty);
+        // Keep the second row reachable when opening the first picker.
+        const above = !row.previousElementSibling && row.nextElementSibling &&
+          field.getBoundingClientRect().top - head.getBoundingClientRect().bottom >= 196;
+        menu.style.top = above ? "auto" : "100%";
+        menu.style.bottom = above ? "100%" : "auto";
+        menu.hidden = false;
+        menu.scrollTop = 0;
+        scanFiles();
+      }
+      search.onfocus = () => { search.select(); suggest(""); };
+      search.onclick = () => { if (menu.hidden) suggest(""); };
+      search.oninput = () => suggest(search.value);
+      field.addEventListener("keydown",e => {
+        if (menu.hidden || e.isComposing) return;
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          closeList();
+        } else if (e.key === "Enter" && e.target === search) {
+          e.preventDefault();
+          e.stopPropagation();
+          const first = menu.querySelector("button");
+          if (first) first.click();
+          else closeList();
+        }
+      });
+      field.addEventListener("focusout",e => {
+        if (!field.contains(e.relatedTarget)) closeList();
+      });
+      inspect();
+    });
+  }
+  const seedRow = el(more,"div","","seed");
+  el(seedRow,"span",t.seed);
+  const seed = el(seedRow,"input");
+  seed.setAttribute("aria-label",t.seed);
+  Object.assign(seed,{type:"number",min:"0",max:String(Number.MAX_SAFE_INTEGER),step:"1",required:true,value:draft.seed});
+  seed.title = t.tip_seed;
+  seed.oninput = () => {
+    if (seed.validity.valid) { draft.seed = Number(seed.value); save(); }
+  };
+  const padlock = el(seedRow,"span",t.padlock);
+  padlock.setAttribute("role","img");
+  padlock.setAttribute("aria-label",t.seedLocked);
+  const lock = el(seedRow,"button",t.lock);
+  lock.onclick = () => { draft.locked = !draft.locked; save(); render(); };
+  el(seedRow,"button",t.newSeed).onclick = () => { seed.value = draft.seed = newSeed(); save(); };
+  function resizeAction() {
+    const action = areas.action;
+    if (!box.open) return;
+    action.style.height = "auto";
+    action.style.height = (action.scrollHeight+2)+"px";
+  }
+  window.addEventListener("resize",resizeAction);
+  css.addEventListener("load",resizeAction);
+  const profile = profileControls({t,more,draft,el,request,render,save});
+  const details = el(more,"details");
+  el(details,"summary",t.models);
+  const fields = el(details,"div");
+  const refresh = el(details,"button",t.refresh);
+  function original(saved) {
+    // Earlier files used fixed dimensions and did not store the control names.
+    const {steps,sampler,scheduler,sigmas,id,lastFrame,width,height,length,fps,crop,
+      shift_video,shift_audio,groupId,variation,...values} = structuredClone(saved);
+    const seconds = values.seconds ?? [3,5,7].reduce((a,b) =>
+      Math.abs(length-b*24)<Math.abs(length-a*24) ? b : a);
+    return {format:"9:16",size:"small",lastPhoto:lastFrame || "",same:false,
+      gpu:16,variations:1,expert:{},locked:false,loras:[],speech:"",...values,seconds};
+  }
+  async function restore(saved) {
+    const restored = original(saved);
+    if (!modes[restored.mode] || !sizes[restored.format]) throw new Error(t.invalid);
+    for (const key of Object.keys(draft)) delete draft[key];
+    Object.assign(draft,restored,{gpuChosen:true});
+    areas.action.value = draft.action;
+    areas.speech.value = draft.speech;
+    seed.value = draft.seed;
+    save();
+    await load();
+    preview(); previewLast(); render(); resizeAction();
+    status.textContent = t.restored;
+  }
+  let job = read(".job"), busy = false, loaded = false, stopping = false;
+  const library = createLibrary({t,el,main,ui,read,write,request,fail:e=>fail(e),restore,submit,
+    isBusy:() => !!job || busy || !loaded});
+  const status = el(left,"footer");
+  status.setAttribute("role","status");
+  const lastSeed = el(left,"div","","previous");
+  function showSeed() {
+    const used = read(".lastSeed");
+    lastSeed.textContent = used == null ? "" : t.used + used;
+  }
+  showSeed();
+  const error = el(ui,"pre");
+  const link = el(ui,"a",t.website,"website");
+  link.href = "https://bravikron.com";
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  const fail = e => { error.textContent = t.error + "\n" + e.message; };
+  const selects = {};
+  const downloads = createDownloads({ui,el,t,models,fields,selects,library,reload:async files=>{
+    for (const [field,[,file]] of Object.entries(models)) {
+      if (files.includes(file) && !selects[field]?.value) draft[field] = file;
+    }
+    save();
+    await load();
+  }});
+  // Only shot fields belong to Undo. Models, GPU and queued jobs have independent state.
+  let previousClip = null, undoTimer, undoUntil = 0;
+  function dismissUndo() {
+    clearTimeout(undoTimer);
+    previousClip = null;
+    notice.hidden = true;
+  }
+  function applyClip(clip) {
+    Object.assign(draft,clip);
+    areas.action.value = draft.action;
+    areas.speech.value = draft.speech;
+    seed.value = draft.seed;
+    if (!job) {
+      status.textContent = "";
+      error.textContent = "";
+    }
+    save();
+    drawRows();
+    preview();
+    previewLast();
+    render();
+    resizeAction();
+    update();
+  }
+  fresh.onclick = () => {
+    const next = blankClip();
+    while (next.seed === draft.seed) next.seed = newSeed();
+    dismissUndo();
+    previousClip = structuredClone(Object.fromEntries(Object.keys(next).map(k => [k,draft[k]])));
+    applyClip(next);
+    notice.hidden = false;
+    undoUntil = Date.now()+10000;
+    undoTimer = setTimeout(dismissUndo,10000);
+  };
+  undo.onclick = () => {
+    if (previousClip && Date.now() < undoUntil) applyClip(previousClip);
+    dismissUndo();
+  };
+  function revealModels() { details.open = more.open = true; }
+  function render() {
+    choices.forEach(sync => sync());
+    const s = settings(draft);
+    profile.sync(s);
+    for (const button of [photo,last]) button.style.aspectRatio = s.width+" / "+s.height;
+    info.textContent = s.width+" × "+s.height+" · "+s.steps+t.steps+" · "+s.length+t.frames;
+    padlock.hidden = !draft.locked;
+    lock.textContent = draft.locked ? t.unlock : t.lock;
+    lock.title = draft.locked ? t.tip_unlock : t.tip_lock;
+    textOnly.hidden = !!draft.photo;
+    clearPhoto.hidden = !draft.photo;
+    last.disabled = same.disabled = busy || !draft.photo;
+    same.setAttribute("aria-pressed",String(draft.same));
+    clear.disabled = busy || !(draft.same || draft.lastPhoto);
+    for (const [name,select] of Object.entries(selects)) {
+      const active = name === "turbo" ? s.mode === "fast" :
+        name === "flex_fl_lora" ? s.mode === "pika" : true;
+      select.parentElement.hidden = !active;
+      if (active && !select.value) revealModels();
+    }
+    downloads.paint();
+  }
+  function update() {
+    library.update();
+    fresh.disabled = undo.disabled = busy || !loaded;
+    make.disabled = busy || !!job || !loaded;
+    stop.hidden = !job;
+    stop.disabled = !job || (busy && !submitting) || stopping;
+    refresh.disabled = busy;
+    clearPhoto.disabled = photo.disabled = busy;
+    last.disabled = same.disabled = busy || !draft.photo;
+    clear.disabled = busy || !(draft.same || draft.lastPhoto);
+  }
+  async function load() {
+    loaded = false;
+    refresh.disabled = true;
+    make.disabled = true;
+    library.update();
+    if (!job && !status.textContent.startsWith(t.failed)) error.textContent = "";
+    fields.replaceChildren(t.loading);
+    try {
+      const folders = [...new Set(Object.values(models).map(v => v[0]))];
+      const files = Object.fromEntries(await Promise.all(folders.map(async f => [f,await request("/models/"+f)])));
+      fields.replaceChildren();
+      const priority = f => /^video[\\/]/i.test(f) ? 0 : 1;
+      allLoras = [...files.loras].sort((a,b) => priority(a)-priority(b));
+      for (const [name,[folder,suggestion]] of Object.entries(models)) {
+        const label = el(fields,"label",t[name]);
+        const select = selects[name] = el(label,"select");
+        select.add(new Option(t.choose,""));
+        const options = files[folder].filter(file =>
+          !(name === "flex_fl_lora" && /turbo/i.test(file)) && !(name === "turbo" && /pika/i.test(file)) &&
+          !((name === "flex_fl_lora" || name === "unet") && /ref2va/i.test(file.split(/[\\/]/).pop())));
+        for (const file of options) select.add(new Option(file,file));
+        const wanted = draft[name] || suggestion;
+        select.value = options.find(f => f === wanted) ||
+          options.find(f => f.split(/[\\/]/).pop() === wanted) || "";
+        const warning = el(label,"small",t.missing.replace("{file}",wanted).replace("{folder}",folder));
+        warning.hidden = !!select.value;
+
+        select.onchange = () => {
+          warning.hidden = !!select.value;
+          draft[name] = select.value;
+          downloads.paint();
+          drawRows();
+          save();
+        };
+      }
+      loaded = true;
+      await downloads.refresh();
+      drawRows();
+      render();
+      scanFiles();
+    } catch(e) { fail(e); revealModels(); }
+    finally { update(); }
+  }
+  refresh.onclick = () => {
+    checks.clear();
+    foreignFiles.clear();
+    load();
+  };
+  function preview() {
+    img.hidden = true;
+    if (!draft.photo) {
+      img.onload = img.onerror = null;
+      img.removeAttribute("src");
+      photo.title = t.photo;
+      return;
+    }
+    img.onload = () => { img.hidden = false; photo.title = t.crop; };
+    img.onerror = () => { img.hidden = true; error.textContent = t.lost; };
+    img.src = api.apiURL("/view?" + new URLSearchParams({filename:draft.photo.split("/").pop(),subfolder:"H3Director",type:"input"}));
+  }
+  function previewLast() {
+    const file = draft.same ? draft.photo : draft.lastPhoto;
+    lastImg.hidden = true;
+    if (!file) { lastImg.removeAttribute("src"); return; }
+    lastImg.onload = () => { lastImg.hidden = false; };
+    lastImg.onerror = () => { if (lastImg.hasAttribute("src")) error.textContent = t.lost; };
+    lastImg.src = api.apiURL("/view?" + new URLSearchParams({filename:file.split("/").pop(),subfolder:"H3Director",type:"input"}));
+  }
+  async function upload(file,isLast=false) {
+    if (!file || busy || (isLast && !draft.photo)) return;
+    busy = true;
+    update();
+    error.textContent = "";
+    try {
+      const ext = {"image/png":"png","image/jpeg":"jpg","image/webp":"webp"}[file.type];
+      if (!ext) throw new Error(t.badImage);
+      const bitmap = await createImageBitmap(file);
+      bitmap.close();
+      const data = new FormData();
+      data.append("image",file,uuid()+"."+ext);
+      data.append("subfolder","H3Director");
+      data.append("type","input");
+      const result = await request("/upload/image",data);
+      if (isLast) {
+        draft.lastPhoto = "H3Director/"+result.name;
+        draft.same = false;
+      } else {
+        draft.photo = "H3Director/"+result.name;
+        preview();
+      }
+      save(); render(); previewLast();
+    } catch(e) { fail(e); }
+    finally { busy = false; update(); }
+  }
+  last.onclick = () => lastPicker.click();
+  lastPicker.onchange = () => { upload(lastPicker.files[0],true); lastPicker.value = ""; };
+  last.ondragover = e => e.preventDefault();
+  last.ondrop = e => { e.preventDefault(); e.stopPropagation(); upload(e.dataTransfer.files[0],true); };
+  photo.onclick = () => picker.click();
+  picker.onchange = () => { upload(picker.files[0]); picker.value = ""; };
+  photo.ondragover = e => e.preventDefault();
+  photo.ondrop = e => { e.preventDefault(); e.stopPropagation(); upload(e.dataTransfer.files[0]); };
+
+  function owned(item,id) {
+    return item[1] === id && item[2]?.["18"]?.class_type === type &&
+      (item[2]?.["17"]?.inputs?.filename_prefix === "H3/Director/H3-"+id ||
+       item[3]?.extra_pnginfo?.h3_upscale?.id === id);
+  }
+  let timer, submitting = false;
+  function track(entry) {
+    job = entry.id;
+    write(".submitted",entry);
+    write(".job",entry.id);
+    library.begin(entry.id);
+  }
+  function finish(message,problem="",file,messages) {
+    library.finish(file,messages);
+    const jobId = job;
+    const group = read(".batch") || [];
+    const index = group.findIndex(entry => entry.id === jobId);
+    if (index >= 0 && read(".job") === jobId) {
+      if (problem) error.textContent = problem;
+      if (group[index+1]) {
+        track(group[index+1]);
+        update();
+        timer = setTimeout(() => check(job),50);
+        return;
+      }
+      write(".batch",null);
+    }
+    job = null;
+    if (read(".job") === jobId) write(".job",null);
+    stopping = false;
+    status.textContent = message;
+    if (problem || (group.length <= 1 && message !== t.unknown)) error.textContent = problem;
+    update();
+  }
+  async function check(id) {
+    if (!id || id !== job || !box.open) return;
+    clearTimeout(timer);
+    try {
+      const q = await request("/queue");
+      if (id !== job) return;
+      const running = q.queue_running.some(item => owned(item,id));
+      const pending = q.queue_pending.some(item => owned(item,id));
+      if (running || pending) {
+        status.textContent = stopping ? t.stopping : running ? (read(".submitted")?.up ? t.upscaling : t.running) : t.pending;
+        const current = read(".submitted");
+        if (current?.count > 1) status.textContent += " "+current.index+" / "+current.count;
+        if (running) await library.poll(id);
+      } else {
+        const h = (await request("/history/"+id))[id];
+        if (id !== job) return;
+        if (!h) return finish(stopping ? t.stopped : t.unknown);
+        const messages = h.status?.messages || [];
+        const failure = messages.find(([name]) => name === "execution_error");
+        if (failure) return finish(t.failed,[failure[1].exception_type,failure[1].exception_message,
+          ...(failure[1].traceback || [])].join("\n"));
+        if (messages.some(([name]) => name === "execution_interrupted")) return finish(t.stopped);
+        const file = h.outputs?.["18"]?.director_file?.[0];
+        if (file) {
+          const submitted = read(".submitted");
+          const used = h.prompt?.[2]?.["7"]?.inputs?.noise_seed ?? (submitted?.id === id ? submitted.seed : null);
+          if (used != null) {
+            write(".lastSeed",used);
+            showSeed();
+            if (submitted?.kind !== "quality" && !draft.locked && draft.seed === used) {
+              seed.value = draft.seed = newSeed();
+              save();
+            }
+          }
+        }
+        return finish(file ? t.done.replace("{file}",file) : t.failed,"",file,messages);
+      }
+    } catch(e) { fail(e); }
+    finally {
+      if (id === job && box.open) {
+        clearTimeout(timer);
+        timer = setTimeout(() => check(id),read(".submitted")?.up ? 750 : 2200);
+      }
+    }
+  }
+  make.onclick = () => submit("make");
+  async function submit(kind,item) {
+    if (busy || job || !loaded) return;
+    loraError.textContent = "";
+    error.textContent = "";
+    try {
+      let s;
+      const up = kind === "upscale";
+      const id = uuid();
+      if (kind === "make") {
+        if (!draft.action.trim()) throw new Error(t.need);
+        if (draft.photo && img.hidden) throw new Error(t.lost);
+        if (!seed.validity.valid) { more.open = true; throw new Error(t.badSeed); }
+        if (!draft.same && draft.lastPhoto && lastImg.hidden) { more.open = true; throw new Error(t.lost); }
+        for (const [name,select] of Object.entries(selects)) {
+          if (select.parentElement.hidden) continue;
+          if (!select.value) { revealModels(); throw new Error(t.invalid); }
+          draft[name] = select.value;
+        }
+        save();
+        s = {...settings(draft),id};
+      } else if (up) {
+        s = {file:item.file,revision:item.revision,id,...item.options};
+      } else {
+        const restored = original(item.settings);
+        const {width,height,length} = restored.expert;
+        const geometry = Object.fromEntries(Object.entries({width,height,length}).filter(([,v])=>v != null));
+        s = {...settings({...restored,mode:"quality",variations:1,expert:geometry}),id};
+      }
+      if (!up) {
+        // Leave unfinished rows in the editor, never in the clip or its workflow.
+        s.loras = structuredClone(s.loras.filter(row => row.file));
+        const enabled = s.loras.filter(row => row.enabled);
+        if (enabled.length) {
+          busy = true;
+          update();
+          try {
+            const installed = new Set(await request("/models/loras"));
+            for (const {file} of enabled) {
+              const reason = reserved(file) ? t.reservedFile : !installed.has(file) ? t.missingLora : "";
+              if (reason) {
+                more.open = true;
+                loraError.textContent = reason.replace("{file}",() => file);
+                return;
+              }
+            }
+          } finally { busy = false; }
+        }
+        if (!profile.confirmLoad(s)) return;
+      }
+      const existing = read(".job");
+      if (existing) { job = existing; update(); return check(job); }
+      busy = true;
+      status.textContent = t.sending;
+      update();
+      const count = kind === "make" && [2,4].includes(s.variations) ? s.variations : 1;
+      const seeds = new Set();
+      // Exclude the displayed seed even for the first unlocked variation.
+      if (count > 1 && !s.locked) seeds.add(s.seed);
+      const batch = [];
+      submitting = true;
+      // Keep every loader ID and input stable so ComfyUI can reuse its model cache.
+      for (let i=0; i<count && !stopping; i++) {
+        const clip = {...s,id:i ? uuid() : id};
+        if (!up) {
+          while (seeds.has(clip.seed)) clip.seed = newSeed();
+          seeds.add(clip.seed);
+          if (count > 1) Object.assign(clip,{groupId:id,variation:i+1});
+        }
+        const payload = up ? {prompt:{18:{class_type:type,inputs:{}}},
+          extra_data:{extra_pnginfo:{h3_upscale:clip}}} :
+          {prompt:graph(clip,type),extra_data:{extra_pnginfo:{h3_director:clip}}};
+        const entry = {id:clip.id,seed:clip.seed,steps:clip.steps,up,kind,index:i+1,count};
+        batch.push(entry);
+        write(".batch",batch);
+        if (!i) { track(entry); update(); }
+        await request("/prompt",{client_id:api.clientId,prompt_id:clip.id,...payload});
+      }
+      status.textContent = t.pending;
+    } catch(e) {
+      if (busy) {
+        const batch = read(".batch") || [];
+        if (e.http >= 400 && e.http < 500) batch.pop();
+        write(".batch",batch);
+        if (!batch.length) {
+          write(".job",null);
+          job = null;
+          library.finish();
+        } else stopping = true;
+        status.textContent = t.failed;
+      }
+      fail(e);
+    } finally {
+      submitting = false;
+      busy = false;
+      update();
+      if (stopping && job) await cancelGroup();
+      else if (job) check(job);
+      else stopping = false;
+    }
+  }
+  async function cancelGroup() {
+    try {
+      const q = await request("/queue");
+      const batch = read(".batch") || [];
+      const ids = batch.some(x => x.id === job) ? batch.map(x => x.id) : [job];
+      // Pending first, then the running member. Never issue a global interrupt.
+      const targets = [...q.queue_pending,...q.queue_running]
+        .filter(item => ids.includes(item[1]) && owned(item,item[1])).map(item => item[1]);
+      if (targets.length > 1) await request("/api/jobs/cancel",{job_ids:targets});
+      else if (targets.length) await request("/api/jobs/"+encodeURIComponent(targets[0])+"/cancel",{});
+    } catch(e) { stopping = false; fail(e); }
+    finally { update(); check(job); }
+  }
+  stop.onclick = async () => {
+    if (!job || stopping || (busy && !submitting)) return;
+    stopping = true;
+    update();
+    if (!submitting) await cancelGroup();
+  };
+  box.onclose = () => { clearTimeout(timer); library.close(); };
+  render(); preview(); previewLast();
+  save(); update();
+  profile.detect();
+  return () => {
+    box.showModal();
+    library.refresh();
+    requestAnimationFrame(resizeAction);
+    if (!busy) { job = read(".job"); load(); if (job) library.begin(job); check(job); }
+  };
+}
+
+let open;
+app.registerExtension({
+  name:"Bravikron.H3Director",
+  async beforeRegisterNodeDef(Node, data) {
+    if (data.name !== type) return;
+    const t = await labels;
+    const previous = Node.prototype.onNodeCreated;
+    Node.prototype.onNodeCreated = function(...args) {
+      const result = previous?.apply(this,args);
+      this.addWidget("button",t.open,null,() => {
+        try {
+          open ??= director(t);
+          open();
+        } catch(e) { window.alert(t.storage+"\n"+e.message); }
+      },{serialize:false});
+      return result;
+    };
+  }
+});

@@ -1,0 +1,238 @@
+// The original 16 GB grid is also used for records written before GPU profiles.
+export const sizes = {
+  "9:16": [[448,800],[576,1024],[768,1344]],
+  "2:3": [[480,736],[640,960],[832,1248]],
+  "1:1": [[608,608],[800,800],[1024,1024]],
+  "16:9": [[800,448],[1024,576],[1344,768]]
+};
+const high = {
+  "9:16": [[672,1184],[768,1344]],
+  "2:3": [[704,1056],[768,1152]],
+  "1:1": [[896,896],[992,992]],
+  "16:9": [[1184,672],[1344,768]]
+};
+export const modes = {
+  fast: {steps:8, sampler:"res_multistep", scheduler:"simple"},
+  pika: {steps:6, sampler:"lcm", scheduler:"manual",
+    sigmas:[1,0.972973,0.923077,0.8,0.571429,0.333333,0]},
+  quality: {steps:20, sampler:"euler", scheduler:"beta"}
+};
+const samplers = ["res_multistep","lcm","euler","euler_ancestral","heun","dpmpp_2m","dpmpp_2m_sde","ddim"];
+const schedulers = ["simple","beta","normal","karras","exponential","sgm_uniform","ddim_uniform"];
+const clamp = (x,lo,hi) => Math.min(hi,Math.max(lo,x));
+const snap = n => 32 * Math.round(clamp(n,320,1344)/32);
+const frameLimit = gpu => gpu >= 24 ? 345 : 175;
+const fields = ["steps","sampler","scheduler","shift_video","shift_audio","width","height","length"];
+
+function defaults(d) {
+  const idx = ["small","medium","large","xl"].indexOf(d.size);
+  const [width,height] = d.gpu >= 24 && idx >= 2 ? high[d.format][idx-2] : sizes[d.format][Math.min(2,idx)];
+  const length = Math.min(frameLimit(d.gpu),Math.ceil((d.seconds*24-5)/17)*17+5);
+  return {...modes[d.mode],width,height,length,shift_video:12,shift_audio:3};
+}
+
+export function settings(d) {
+  const base = defaults(d);
+  const config = {...base,...d.expert};
+  const e = d.expert || {};
+  if ("width" in e || "height" in e) {
+    let w = snap(config.width), h = snap(config.height);
+    // Constrain the canvas before sampling, without stretching either photo.
+    const scale = Math.min(1,Math.sqrt((768*1344)/(w*h)));
+    w = snap(w*scale);
+    h = snap(h*scale);
+    if (w*h > 768*1344) {
+      if (w > h) w -= 32;
+      else h -= 32;
+    }
+    config.width = Math.min(w,Math.floor(h*7/96)*32);
+    config.height = Math.min(h,Math.floor(w*7/96)*32);
+  }
+  config.length = clamp(Math.round((config.length-5)/17)*17+5,73,frameLimit(d.gpu));
+  config.steps = clamp(Math.round(config.steps),1,100);
+  for (const key of ["shift_video","shift_audio"])
+    config[key] = Math.round(clamp(config[key],0.01,100)*100)/100;
+  if (config.scheduler === "manual" && (d.mode !== "pika" || config.steps !== 6))
+    config.scheduler = "simple";
+  if (config.scheduler !== "manual") delete config.sigmas;
+  const result = {...d,...config,fps:24,crop:"center",lastFrame:d.photo ? (d.same ? d.photo : d.lastPhoto) : ""};
+  if (config.scheduler !== "manual") delete result.sigmas;
+  return result;
+}
+
+export function profileControls({t,more,draft,el,request,render,save}) {
+  const pane = el(more,"div","","profile");
+  more.querySelector("summary").after(pane);
+  let detected = 0;
+  const buttons = [];
+  function row(field,values,labels) {
+    const parent = el(pane,"div","","row");
+    parent.title = t["tip_"+field];
+    el(parent,"span",t[field]);
+    for (const value of values) {
+      const button = el(parent,"button",labels(value));
+      button.onclick = () => choose(field,value);
+      const key = field === "extended" ? (value === "xl" ? "size" : "seconds") : field;
+      buttons.push(() => button.setAttribute("aria-pressed",String(draft[key] === value)));
+    }
+    return parent;
+  }
+  row("gpu",[8,12,16,24,32],n => t["gpu"+n]);
+  const suggestion = el(pane,"div","","hint");
+  const simulation = el(pane,"div",t.simulation,"hint");
+  row("variations",[1,2,4],String);
+  const expanded = row("extended",["xl",10,12,14],n => n === "xl" ? t.xl : n+t.unit);
+  const warm = el(pane,"div",t.warm,"hint");
+  const expert = el(pane,"details");
+  el(expert,"summary",t.expert);
+  const grid = el(expert,"div","","expertGrid");
+  const inputs = {};
+  for (const name of fields) {
+    const label = el(grid,"label",t["field_"+name]);
+    label.title = t["tip_"+name];
+    const options = name === "sampler" ? samplers : name === "scheduler" ? [...schedulers,"manual"] : null;
+    const input = inputs[name] = el(label,options ? "select" : "input");
+    if (options) {
+      for (const value of options) input.add(new Option(value === "manual" ? t.manual : value,value));
+    } else {
+      input.type = "number";
+      input.step = name.startsWith("shift") ? "0.01" : "1";
+      input.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); input.blur(); } };
+    }
+    input.onchange = () => {
+      const before = settings(draft);
+      const value = options ? input.value : input.value && Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : before[name];
+      const requested = {...before,[name]:value};
+      draft.expert = {...draft.expert,[name]:value};
+      if (name === "scheduler" && value === "manual") draft.expert.steps = 6;
+      const actual = settings(draft);
+      const changes = [];
+      for (const key of fields) {
+        if (requested[key] !== actual[key]) {
+          changes.push(t["field_"+key]+" "+requested[key]+" → "+actual[key]);
+          draft.expert[key] = actual[key];
+        }
+      }
+      draft.expert[name] = actual[name];
+      note.textContent = changes.length ? t.adjusted+" "+changes.join(" · ") : "";
+      save(); render();
+    };
+  }
+  const note = el(expert,"div","","hint");
+  note.setAttribute("role","status");
+  el(expert,"button",t.reset).onclick = () => {
+    draft.expert = {};
+    note.textContent = "";
+    save(); render();
+  };
+  function choose(field,value) {
+    if (field === "extended") field = value === "xl" ? "size" : "seconds";
+    draft[field] = value;
+    if (field === "gpu") { draft.gpuChosen = true; }
+    const e = draft.expert ||= {};
+    if (field === "mode") {
+      for (const k of fields.slice(0,5)) delete e[k];
+    }
+    if (field === "size" || field === "format") {
+      delete e.width;
+      delete e.height;
+    }
+    if (field === "seconds") delete e.length;
+    if (field === "gpu" && value <= 16) {
+      if (draft.size === "xl") draft.size = "large";
+      if (draft.seconds > 7) draft.seconds = 7;
+      if (e.length > 175) e.length = 175;
+    }
+    note.textContent = "";
+    save(); render();
+  }
+  function sync(s) {
+    if (!Object.keys(draft.expert || {}).length) note.textContent = "";
+    simulation.hidden = draft.gpu !== 8 && draft.gpu !== 12;
+    expanded.hidden = draft.gpu < 24;
+    warm.hidden = draft.gpu !== 32;
+    for (const update of buttons) update();
+    inputs.scheduler.lastElementChild.disabled = draft.mode !== "pika";
+    for (const name of fields) if (inputs[name].value !== String(s[name])) inputs[name].value = s[name];
+  }
+  async function detect() {
+    try {
+      const {devices} = await request("/system_stats");
+      const primary = devices?.[0];
+      if (!primary || primary.type === "cpu" || !(primary.vram_total > 0)) throw new Error();
+      detected = primary.vram_total / 1073741824;
+      const gpu = detected >= 31 ? 32 : detected >= 23 ? 24 :
+        detected >= 15 ? 16 : detected >= 11 ? 12 : 8;
+      suggestion.textContent = t.recommended.replace("{memory}",detected.toFixed(1)).replace("{gpu}",t["gpu"+gpu]);
+      if (!draft.gpuChosen && draft.gpu !== gpu) { choose("gpu",gpu); draft.gpuChosen = false; save(); }
+    } catch { suggestion.textContent = t.notDetected; }
+  }
+  function confirmLoad(s) {
+    const budget = Math.min(s.gpu,detected ? Math.round(detected) : s.gpu);
+    const pixels = s.width*s.height;
+    const cost = pixels*s.length;
+    const heavy = s.gpu > budget || cost > (budget >= 31 ? 240 : budget >= 23 ? 150 : 96)*1e6 ||
+      (pixels >= 900000 && budget < 23) || s.steps > 30 || s.loras.filter(r=>r.enabled).length > 3;
+    return !heavy || window.confirm(t.heavy.replace("{size}",s.width+" × "+s.height).replace("{count}",s.length));
+  }
+  return {sync,choose,detect,confirmLoad};
+}
+
+export function graph(s,type) {
+  const {width,height,length,action,speech} = s;
+  const voice = speech.trim() ? "The subject says exactly " + JSON.stringify(speech.trim()) + "." : "No speech.";
+  const placed = action.includes("[line]");
+  const scene = placed ? action.replace("[line]",() => voice).replaceAll("[line]","") : action.trim()+" "+voice;
+  const ending = s.lastFrame ? " At "+((length-1)/s.fps).toFixed(2)+" seconds, the final frame matches <Picture 2>." : "";
+  const active = s.loras.filter(row => row.enabled && row.file && row.strength !== 0);
+  const triggers = [...new Set(active.map(row => row.trigger.trim()).filter(Boolean))].join(", ");
+  const prompt = [
+    s.photo && "For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced." + ending,
+    "integrated_multimodal_description: [Shot 1] One continuous shot" + (s.photo ? " starting from <Picture 1>. " : ". ") + (triggers ? triggers+". " : "") + scene,
+    "overall_soundscape: Natural ambient sound. " + (placed && speech.trim() ? "Dialogue as described in the shot." : voice),
+    "non_diegetic_music: N/A"
+  ].filter(Boolean).join("\n\n");
+  const node = (class_type, inputs) => ({class_type, inputs});
+  const chain = {};
+  let model = ["4",0];
+  function patch(id,classType,inputs) {
+    chain[id] = node(classType,{model,...inputs});
+    model = [id,0];
+  }
+  if (s.mode !== "quality") {
+    patch("8","LoraLoaderModelOnly",{lora_name:s.mode === "fast" ? s.turbo : s.flex_fl_lora,strength_model:1});
+  }
+  active.forEach((row,i) => patch(String(30+i),"LoraLoaderModelOnly",{lora_name:row.file,strength_model:row.strength}));
+  if (s.mode !== "fast" || s.shift_video !== 12 || s.shift_audio !== 3) patch("20","MiniMaxH3SigmaShift",{shift_video:s.shift_video,shift_audio:s.shift_audio});
+  const scale = image => node("ImageScale",{image,upscale_method:"lanczos",width,height,crop:s.crop});
+  const frames = {};
+  if (s.photo) {
+    chain[5] = node("LoadImage",{image:s.photo});
+    chain[9] = scale(["5",0]);
+    frames.first_frame = ["9",0];
+  }
+  if (s.photo && s.same) frames.last_frame = frames.first_frame;
+  else if (s.photo && s.lastFrame) {
+    chain[21] = node("LoadImage",{image:s.lastFrame});
+    chain[22] = scale(["21",0]);
+    frames.last_frame = ["22",0];
+  }
+  return {
+    ...chain,
+    1: node("VAELoader",{vae_name:s.video}),
+    2: node("VAELoader",{vae_name:s.audio}),
+    3: node("CLIPLoader",{clip_name:s.clip,type:"minimax",device:"default"}),
+    4: node("UNETLoader",{unet_name:s.unet,weight_dtype:"default"}),
+    6: node("KSamplerSelect",{sampler_name:s.sampler}),
+    7: node("RandomNoise",{noise_seed:s.seed}),
+    10: node("MiniMaxH3ImageToVideo",{clip:["3",0],vae:["1",0],...frames,prompt,width,height,length}),
+    11: s.sigmas ? node("ManualSigmas",{sigmas:s.sigmas.join(", ")}) : node("BasicScheduler",{model,scheduler:s.scheduler,steps:s.steps,denoise:1}),
+    12: node("BasicGuider",{model,conditioning:["10",0]}),
+    13: node("SamplerCustomAdvanced",{noise:["7",0],guider:["12",0],sampler:["6",0],sigmas:["11",0],latent_image:["10",1]}),
+    14: node("VAEDecodeAudio",{samples:["13",0],vae:["2",0]}),
+    15: node("VAEDecode",{samples:["13",0],vae:["1",0]}),
+    16: node("CreateVideo",{images:["15",0],audio:["14",0],fps:s.fps,bit_depth:"auto",color_space:"sRGB",chroma_subsampling:"auto",codec:"none"}),
+    17: node("SaveVideo",{video:["16",0],filename_prefix:"H3/Director/H3-"+s.id,format:"mp4","format.codec":"auto"}),
+    18: node(type,{video:["17",0]})
+  };
+}

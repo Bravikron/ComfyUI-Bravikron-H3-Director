@@ -1,0 +1,347 @@
+import { api } from "../../scripts/api.js";
+
+export function createLibrary({t,el,main,ui,read,write,request,fail,restore,submit,isBusy}) {
+  const isAI = item => item?.upscale?.method === "ai" || !!item?.upscale?.dit;
+  const badge = item => t.hd + " · " + (isAI(item) ? (item.upscale.strength ?? 100)+"%" : t.quick);
+  const panel = el(main,"aside","","viewer");
+  const empty = el(panel,"div",t.noSelection,"empty");
+  const player = el(panel,"video");
+  player.hidden = true;
+  player.playsInline = true;
+  player.preload = "metadata";
+  player.setAttribute("aria-label",t.player);
+  const controls = el(panel,"div","","controls");
+  const play = el(controls,"button",t.play);
+  const position = el(controls,"input");
+  Object.assign(position,{type:"range",min:0,max:1,step:0.01,value:0,title:t.seek});
+  const time = el(controls,"span","0:00");
+  const sound = el(controls,"button",t.mute);
+  const volume = el(controls,"input");
+  Object.assign(volume,{type:"range",min:0,max:1,step:0.05,value:1,title:t.volume});
+  const fullscreen = el(controls,"button","⛶");
+  fullscreen.title = t.fullscreen;
+  fullscreen.setAttribute("aria-label",t.fullscreen);
+  const toggle = () => {
+    if (player.paused) player.play().catch(fail);
+    else player.pause();
+  };
+  play.onclick = player.onclick = toggle;
+  player.onplay = () => { play.textContent = t.pause; };
+  player.onpause = () => { play.textContent = t.play; };
+  player.onloadedmetadata = () => {
+    player.style.setProperty("--ratio",player.videoWidth/player.videoHeight);
+    position.max = player.duration;
+  };
+  player.ontimeupdate = () => {
+    position.value = player.currentTime;
+    time.textContent = duration(player.currentTime*1000);
+  };
+  position.oninput = () => { player.currentTime = Number(position.value); };
+  sound.onclick = () => { player.muted = !player.muted; };
+  volume.oninput = () => { player.volume = Number(volume.value); player.muted = false; };
+  player.onvolumechange = () => {
+    sound.textContent = player.muted ? t.unmute : t.mute;
+    volume.value = player.muted ? 0 : player.volume;
+  };
+  fullscreen.onclick = () => {
+    const action = ui.fullscreenElement ? document.exitFullscreen() : panel.requestFullscreen();
+    action.catch(fail);
+  };
+  const caption = el(panel,"div","","caption");
+  const buttons = el(panel,"div","","tools");
+  const use = el(buttons,"button",t.use);
+  const quality = el(buttons,"button",t.sameQuality);
+  const upscale = el(buttons,"button",t.upscale);
+  const reason = el(panel,"div","","hint");
+  const meter = el(main.firstElementChild,"div","","meter");
+  const bar = el(meter,"progress");
+  bar.max = 100;
+  const stats = el(meter,"div");
+  const library = el(ui,"section","","library");
+  const title = el(library,"div","","libraryTitle");
+  el(title,"b",t.recent);
+  const remove = el(title,"button",t.delete,"delete");
+  let deleting = false;
+  const folder = el(title,"button",t.folder);
+  const rail = el(library,"div","","rail");
+  let selected, unavailable = "", serial = 0, clock = null;
+  let progress = read(".progress");
+  const url = file => api.apiURL("/view?"+new URLSearchParams({filename:file,subfolder:"H3/Director",type:"output"}));
+  function update() {
+    const s = selected?.settings;
+    empty.hidden = !!selected;
+    controls.hidden = player.hidden = caption.hidden = buttons.hidden = reason.hidden = !selected;
+    remove.hidden = !selected;
+    remove.disabled = isBusy() || deleting;
+    use.disabled = !s || isBusy();
+    quality.hidden = !s || !["fast","pika"].includes(s.mode);
+    quality.disabled = isBusy();
+    const why = selected?.available === false ? t.noSource : "";
+    reason.textContent = why;
+    upscale.disabled = !selected || !!why || isBusy();
+    upscale.textContent = isAI(selected) ? t.adjust : t.upscale;
+    upscale.title = why;
+  }
+  function select(item,autoplay=false) {
+    selected = item;
+    play.textContent = t.play;
+    position.value = 0;
+    time.textContent = "00:00";
+    for (const button of rail.querySelectorAll("button")) {
+      button.setAttribute("aria-pressed",String(button.dataset.file === item?.file));
+    }
+    if (!item) {
+      player.pause();
+      player.removeAttribute("src");
+      player.load();
+      caption.textContent = t.noSelection;
+    } else {
+      write(".selected",item.file);
+      player.pause();
+      player.src = url(item.file);
+      const s = item.settings;
+      const dimensions = item.upscale || s;
+      player.style.setProperty("--ratio",dimensions?.width / dimensions?.height || 1);
+      caption.textContent = [item.upscale ? badge(item) : "",s && t[s.mode],
+        dimensions && dimensions.width+" × "+dimensions.height,
+        s && t.seed+" "+s.seed,new Date(item.time).toLocaleString("en-GB")].filter(Boolean).join(" · ");
+      if (autoplay) player.play().catch(e => { if (e.name !== "AbortError") fail(e); });
+    }
+    update();
+  }
+  async function refresh(preferred) {
+    const token = ++serial;
+    try {
+      const {items,seed} = await request("/bravikron/h3-director/clips");
+      if (token !== serial) return;
+      unavailable = seed.reason || "";
+      rail.replaceChildren();
+      for (const item of items) {
+        const button = el(rail,"button");
+        button.dataset.file = item.file;
+        button.title = item.file;
+        const thumb = el(button,"video");
+        thumb.muted = true;
+        thumb.playsInline = true;
+        thumb.preload = "metadata";
+        thumb.src = url(item.file)+"#t=0.1";
+        const s = item.settings;
+        const dims = item.upscale || s;
+        const stamp = new Date(item.time).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
+        const label = (item.upscale ? badge(item) : t[s?.mode] || t.clip);
+        button.title = [label,stamp,item.file].join(" · ");
+        button.setAttribute("aria-label",button.title);
+        thumb.style.aspectRatio = dims?.width / dims?.height || 1;
+        thumb.onloadedmetadata = () => { thumb.style.aspectRatio = thumb.videoWidth/thumb.videoHeight; };
+        el(button,"span",label);
+        button.onclick = () => select(item,true);
+      }
+      if (!items.length) el(rail,"div",t.noClips,"hint");
+      const wanted = preferred || read(".selected");
+      select(items.find(item => item.file === wanted) || items[0]);
+    } catch(e) { fail(e); }
+  }
+  remove.onclick = async () => {
+    if (!selected || isBusy() || deleting) return;
+    const {file,revision} = selected;
+    if (!window.confirm(t.confirmDelete.replace("{file}",() => file))) return;
+    deleting = true;
+    update();
+    // Release the player and thumbnail file handles before deleting on Windows.
+    player.pause();
+    for (const media of [player,...rail.querySelectorAll("video")]) {
+      media.removeAttribute("src");
+      media.load();
+    }
+    try {
+      const result = await api.fetchApi("/bravikron/h3-director/delete",{
+        method:"POST", headers:{"Content-Type":"application/json","X-Director":"delete"},
+        body:JSON.stringify({file,revision})
+      });
+      if (!result.ok) throw new Error(await result.text());
+      write(".selected",null);
+    } catch (e) { fail(e); }
+    finally { deleting = false; await refresh(); update(); }
+  };
+  folder.onclick = async () => {
+    try {
+      const res = await api.fetchApi("/bravikron/h3-director/folder",{
+        method:"POST",headers:{"X-Director":"folder"}
+      });
+      if (!res.ok) throw new Error(await res.text());
+    } catch(e) { fail(e); }
+  };
+  use.onclick = async () => {
+    try { await restore(selected.settings); } catch(e) { fail(e); }
+  };
+  quality.onclick = () => submit("quality",selected);
+  const popup = el(ui,"dialog","","upscaleOptions");
+  const heading = el(popup,"strong",t.upscaleTitle);
+  const methods = el(popup,"div","","row");
+  const quick = el(methods,"button",t.quick);
+  const ai = el(methods,"button",t.ai);
+  const explanation = el(popup,"div","","hint");
+  const sizes = el(popup,"div","","row");
+  el(sizes,"span",t.aiSize);
+  const balanced = el(sizes,"button",t.balanced);
+  const full = el(sizes,"button",t.full);
+  const sizeHint = el(popup,"div","","hint");
+  let size;
+  balanced.onclick = () => { size = "balanced"; chooseMethod(method); };
+  full.onclick = () => { size = "full"; chooseMethod(method); };
+  const mix = el(popup,"label",t.mix);
+  const percent = el(mix,"output");
+  const strength = el(mix,"input");
+  Object.assign(strength,{type:"range",min:"0",max:"100",step:"1"});
+  strength.title = t.tip_mix;
+  strength.setAttribute("aria-label",t.mix);
+  const reuseLine = el(popup,"label","","reuse");
+  const reuse = el(reuseLine,"input");
+  reuseLine.title = t.tip_reuse;
+  reuse.type = "checkbox";
+  el(reuseLine,"span",t.reuse);
+  const warning = el(popup,"div","","hint");
+  const actions = el(popup,"div","","tools");
+  el(actions,"button",t.cancel).onclick = () => popup.close();
+  const start = el(actions,"button",t.startUpscale,"primary");
+  let target, method, missingExtension = false;
+  function setSeedExtension(installed) {
+    missingExtension = !installed;
+    if (popup.open) chooseMethod(method);
+  }
+  function chooseMethod(value) {
+    method = value;
+    const neural = method === "ai";
+    const cached = target.reuse && reuse.checked;
+    quick.setAttribute("aria-pressed",String(!neural));
+    ai.setAttribute("aria-pressed",String(neural));
+    ai.disabled = !!unavailable && !target.reuse;
+    mix.hidden = !neural;
+    percent.textContent = strength.value+"%";
+    reuseLine.hidden = !neural || !target.reuse;
+    reuse.disabled = !!unavailable;
+    const active = neural && Number(strength.value) > 0;
+    sizes.hidden = sizeHint.hidden = !active || cached;
+    balanced.setAttribute("aria-pressed", String(size === "balanced"));
+    full.setAttribute("aria-pressed", String(size === "full"));
+    sizeHint.textContent = size === "balanced" ? t.balancedHelp : t.fullHelp;
+    start.textContent = active && cached ? t.adjust : t.startUpscale;
+    explanation.textContent = neural ? t.aiHelp : t.quickHelp;
+    const reason = missingExtension ? t.noSeed : unavailable;
+    warning.textContent = active && cached ? t.detailReady : neural && !active ? t.reuseHint : reason;
+  }
+  quick.onclick = () => chooseMethod("quick");
+  ai.onclick = () => chooseMethod("ai");
+  strength.oninput = reuse.onchange = () => chooseMethod(method);
+  upscale.onclick = () => {
+    target = selected;
+    player.pause();
+    heading.textContent = isAI(target) ? t.adjust : t.upscaleTitle;
+    strength.value = isAI(target) ? target.upscale.strength ?? 100 : 40;
+    size = target.upscale?.ai_size || "balanced";
+    reuse.checked = !!target.reuse;
+    chooseMethod(target.reuse || (isAI(target) && !unavailable) ? "ai" : "quick");
+    popup.showModal();
+  };
+  start.onclick = () => {
+    popup.close();
+    if (target !== selected || isBusy()) return;
+    const saved = method === "ai" && reuse.checked && Number(strength.value) > 0;
+    submit("upscale",{...target,options:{method,strength:Number(strength.value),
+      reuse:saved,ai_size:saved ? target.detailSize : size}});
+  };
+
+  const duration = ms => {
+    const seconds = Math.max(0,Math.floor(ms/1000));
+    return [Math.floor(seconds/60),seconds%60].map(n => String(n).padStart(2,"0")).join(":");
+  };
+  function show() {
+    meter.hidden = !progress;
+    if (!progress) return;
+    const {value,max,start,end,up,done} = progress;
+    const percent = done ? 100 : max ? Math.min(99,Math.floor(value*100/max)) : 0;
+    bar.value = percent;
+    if (up && done) {
+      stats.textContent = start != null && end != null
+        ? t.finished+" · "+duration(end-start) : t.finished;
+      return;
+    }
+    if (up && progress.part) {
+      const remaining = progress.remaining == null ? null : Math.max(0,
+        progress.remaining*1000 - (Date.now()-progress.reportedAt));
+      stats.textContent = [percent+"%",t.part.replace("{n}",progress.part).replace("{of}",progress.parts),
+        t[progress.stage],start ? t.elapsed+" "+duration((end || Date.now())-start) : "",
+        remaining >= 1000 ? t.left+" "+duration(remaining) : ""].filter(Boolean).join(" · ");
+      return;
+    }
+    stats.textContent = [percent+"%", max ? (up ? t.framesLabel : t.step)+" "+value+" / "+max : "",
+      start ? t.elapsed+" "+duration((end || Date.now())-start) : ""].filter(Boolean).join(" · ");
+  }
+  function begin(id) {
+    if (progress?.id !== id) {
+      const submitted = read(".submitted");
+      progress = {id,value:0,max:submitted?.steps || 0,up:!!submitted?.up};
+      write(".progress",progress);
+    }
+    if (!clock && !progress.done) clock = setInterval(show,1000);
+    show();
+  }
+  function report(id,value,max) {
+    if (progress?.id !== id || progress.done) return;
+    progress.start ||= Date.now();
+    if (max && value >= progress.value) Object.assign(progress,{value,max});
+    write(".progress",progress);
+    show();
+  }
+  api.addEventListener("progress",({detail:d}) => {
+    if (String(d.node) === "13" && !progress?.up) report(d.prompt_id,d.value,d.max);
+  });
+  api.addEventListener("execution_start",({detail:d}) => {
+    if (read(".job") === d.prompt_id) { begin(d.prompt_id); report(d.prompt_id); }
+  });
+  async function poll(id) {
+    begin(id);
+    report(id);
+    try {
+      const state = await request("/bravikron/h3-director/progress?id="+encodeURIComponent(id));
+      if (state.part && progress?.id === id && !progress.done) {
+        Object.assign(progress,{part:state.part,parts:state.parts,stage:state.stage,
+          remaining:state.remaining,reportedAt:Date.now()});
+      }
+      report(id,state.value,state.max);
+    } catch { /* Live socket events still work without polling. */ }
+  }
+  function finish(file,messages=[]) {
+    clearInterval(clock);
+    clock = null;
+    if (file) {
+      if (progress) {
+        Object.assign(progress,{done:true,end:Date.now(),value:progress.max});
+        if (progress.up) {
+          // Use ComfyUI's execution time even if polling missed the last part.
+          const stamp = event => messages.find(([name]) => name === event)?.[1]?.timestamp;
+          const start = stamp("execution_start"), end = stamp("execution_success");
+          if (Number.isFinite(start) && Number.isFinite(end) && end >= start)
+            Object.assign(progress,{start,end});
+        }
+      }
+      refresh(file);
+    } else progress = null;
+    write(".progress",progress);
+    show();
+  }
+  function close() {
+    player.pause();
+    popup.close();
+    clearInterval(clock);
+    clock = null;
+  }
+  show(); update();
+  async function refreshSeed() {
+    const {seed} = await request("/bravikron/h3-director/clips");
+    unavailable = seed.reason || "";
+    if (popup.open) chooseMethod(method);
+    update();
+  }
+  return {update,refresh,close,begin,poll,finish,popup,actions,refreshSeed,setSeedExtension};
+}
