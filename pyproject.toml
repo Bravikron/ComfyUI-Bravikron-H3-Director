@@ -7,7 +7,10 @@ license = { text = "MIT License" }
 
 [project.urls]
 Repository = "https://github.com/Bravikron/ComfyUI-Bravikron-H3-Director"
+Homepage = "https://bravikron.com/h3-director/"
+"Bug Tracker" = "https://github.com/Bravikron/ComfyUI-Bravikron-H3-Director/issues"
 
 [tool.comfy]
-PublisherId = ""
+PublisherId = "bravikron"
 DisplayName = "Bravikron H3 Director"
+Icon = "https://raw.githubusercontent.com/Bravikron/ComfyUI-Bravikron-H3-Director/main/docs/images/icon.jpg"

@@ -4,7 +4,7 @@
 
 [Watch the demo](https://bravikron.com/h3-director/) · [See it on Civitai](https://civitai.com/models/3096020/bravikron-h3-director)
 
-Made with AI: MiniMax H3 in Bravikron H3 Director.
+Demo clip made with AI: MiniMax H3 in Bravikron H3 Director.
 
 Make a short video with sound in ComfyUI from a photo and a description, or from text alone.
 
