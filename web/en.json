@@ -1,6 +1,6 @@
 {
   "title": "Bravikron H3 Director",
-  "version": "0.9.0 beta",
+  "version": "0.9.1 beta",
   "help": "Open Director and choose Make to queue a video.",
   "open": "Open Director",
   "website": "bravikron.com",
@@ -49,6 +49,13 @@
   "invalid": "Check the model selections.",
   "retry": "Retry",
   "mode": "Mode",
+  "clipName": "Clip name",
+  "clipNameHint": "Optional. Use up to 60 characters. Leave blank for the default filename.",
+  "modeHints": {
+    "fast": "8 steps with the Turbo LoRA. Quick ideas.",
+    "pika": "6 steps with the Pika LoRA. Best for five-second shots.",
+    "quality": "20 steps, no speed LoRA. Slowest, closest to the base model."
+  },
   "fast": "Fast",
   "pika": "Pika",
   "quality": "Quality",
@@ -117,6 +124,7 @@
   "seedInvalid": "SeedVR2 model missing or invalid — {file}",
   "alreadyLarge": "The shorter side is already at least 1080 pixels.",
   "localOnly": "Open folder is available on the computer running ComfyUI.",
+  "noOriginal": "The original clip is gone or changed. This copy still plays, but it cannot be upscaled again.",
   "noSource": "The selected clip is unavailable.",
   "frameMismatch": "The output frame count did not match the source.",
   "framesLabel": "Frames",
@@ -160,7 +168,7 @@
   "manual": "Pika · fixed 6 steps",
   "adjusted": "Adjusted",
   "reset": "Reset",
-  "heavy": "This shot may run slowly or exceed available GPU memory ({size}, {count} frames). Queue it anyway?",
+  "heavy": "This is a long or large clip for your card. It may take a while. If ComfyUI runs out of memory, try a smaller size or fewer seconds.",
   "clearPhoto": "Remove photo",
   "textOnly": "Text only",
   "upscaleTitle": "Upscale · 1080 short edge",

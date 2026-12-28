@@ -60,7 +60,30 @@ export function settings(d) {
   return result;
 }
 
-export function profileControls({t,more,draft,el,request,render,save}) {
+export function cleanClipName(value) {
+  // Keep it valid as a filename on Windows and Linux.
+  let name = String(value ?? "")
+    .replace(/[\\/:*?"<>|\x00-\x1f]/g,"")
+    .replace(/\.{2,}/g,"").trim().normalize("NFC");
+  const encoder = new TextEncoder();
+  function limit(text) {
+    let result = "", count = 0, bytes = 0;
+    for (const char of text) {
+      const size = encoder.encode(char).length;
+      if (count === 60 || bytes + size > 180) break;
+      result += char;
+      bytes += size;
+      count++;
+    }
+    return result.replace(/[.\s]+$/u,"");
+  }
+  name = limit(name);
+  if (/^(?:con|nul|prn|aux|conin\$|conout\$|(?:com|lpt)[1-9¹²³]) *(?:\.|$)/i.test(name))
+    name = limit("_"+name);
+  return name;
+}
+
+export function profileControls({t,more,draft,el,request,render,save,read,write}) {
   const pane = el(more,"div","","profile");
   more.querySelector("summary").after(pane);
   let detected = 0;
@@ -167,15 +190,23 @@ export function profileControls({t,more,draft,el,request,render,save}) {
       if (!draft.gpuChosen && draft.gpu !== gpu) { choose("gpu",gpu); draft.gpuChosen = false; save(); }
     } catch { suggestion.textContent = t.notDetected; }
   }
+  // Only successful Director renders count, never submissions or upscales.
+  let completed = Number(read(".maxCost")) || 0;
+  function remember(cost) {
+    if (Number.isSafeInteger(cost) && cost > completed) {
+      completed = Math.max(cost, Number(read(".maxCost")) || 0);
+      write(".maxCost",completed);
+    }
+  }
   function confirmLoad(s) {
     const budget = Math.min(s.gpu,detected ? Math.round(detected) : s.gpu);
     const pixels = s.width*s.height;
     const cost = pixels*s.length;
-    const heavy = s.gpu > budget || cost > (budget >= 31 ? 240 : budget >= 23 ? 150 : 96)*1e6 ||
+    const heavy = s.gpu > budget || cost > (budget >= 31 ? 300 : budget >= 23 ? 150 : 96)*1e6 ||
       (pixels >= 900000 && budget < 23) || s.steps > 30 || s.loras.filter(r=>r.enabled).length > 3;
-    return !heavy || window.confirm(t.heavy.replace("{size}",s.width+" × "+s.height).replace("{count}",s.length));
+    return !heavy || cost <= completed || window.confirm(t.heavy);
   }
-  return {sync,choose,detect,confirmLoad};
+  return {sync,choose,detect,confirmLoad,remember};
 }
 
 export function graph(s,type) {
@@ -232,7 +263,8 @@ export function graph(s,type) {
     14: node("VAEDecodeAudio",{samples:["13",0],vae:["2",0]}),
     15: node("VAEDecode",{samples:["13",0],vae:["1",0]}),
     16: node("CreateVideo",{images:["15",0],audio:["14",0],fps:s.fps,bit_depth:"auto",color_space:"sRGB",chroma_subsampling:"auto",codec:"none"}),
-    17: node("SaveVideo",{video:["16",0],filename_prefix:"H3/Director/H3-"+s.id,format:"mp4","format.codec":"auto"}),
-    18: node(type,{video:["17",0]})
+    // Director saves named clips itself, without SaveVideo's counter.
+    ...(s.clipName ? {} : {17: node("SaveVideo",{video:["16",0],filename_prefix:"H3/Director/H3-"+s.id,format:"mp4","format.codec":"auto"})}),
+    18: node(type,{video:[s.clipName ? "16" : "17",0]})
   };
 }

@@ -30,6 +30,7 @@ pre:empty {display:none}
 header {position:sticky; top:0; z-index:5}
 main>div {width:260px; position:sticky; top:76px}
 .photo {display:block; width:100%; padding:0}
+.clipName {display:block; width:100%; margin-top:10px}
 .info,.hint,.previous {font-size:13px; color:#b6c4d6}
 .info {text-align:center; margin-top:10px; font-variant-numeric:tabular-nums}
 .hint {margin-top:5px}
@@ -105,6 +106,8 @@ progress {accent-color:#8ee4ce; width:100%; height:13px}
 .rail button[aria-pressed=true] {border-color:#8ee4ce}
 .rail video {display:block; width:auto; height:clamp(76px,9vh,104px); object-fit:cover; pointer-events:none}
 .rail span {white-space:normal; line-height:1.15; text-align:center; display:block; position:absolute; inset:auto 0 0; color:white; background:linear-gradient(transparent,#06090ee8); font-size:11px; font-weight:600; padding:14px 0 3px; pointer-events:none}
+.rail span b {display:block; color:white; font:inherit; font-weight:700; text-shadow:0 1px 2px #06090e; padding:0 4px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.rail span small {display:block; font-size:10px; font-weight:400; color:#c6d2e2}
 @media(min-width:1201px){main>section {min-width:516px}}
 @media(max-width:1200px){
   main {flex-wrap:wrap}

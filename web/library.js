@@ -1,8 +1,15 @@
 import { api } from "../../scripts/api.js";
 
-export function createLibrary({t,el,main,ui,read,write,request,fail,restore,submit,isBusy}) {
+export function createLibrary({t,el,main,ui,read,write,request,fail,restore,submit,isBusy,remember}) {
   const isAI = item => item?.upscale?.method === "ai" || !!item?.upscale?.dit;
   const badge = item => t.hd + " · " + (isAI(item) ? (item.upscale.strength ?? 100)+"%" : t.quick);
+  // "Name", or "Name 2" when the saved file has a number.
+  const clipTitle = item => {
+    const name = item.settings?.clipName;
+    if (typeof name !== "string" || !name) return "";
+    const number = item.file.startsWith(name) && item.file.slice(name.length).match(/^ (\d+)(?= 1080p|\.mp4$)/);
+    return name + (number ? number[0] : "");
+  };
   const panel = el(main,"aside","","viewer");
   const empty = el(panel,"div",t.noSelection,"empty");
   const player = el(panel,"video");
@@ -71,12 +78,12 @@ export function createLibrary({t,el,main,ui,read,write,request,fail,restore,subm
     const s = selected?.settings;
     empty.hidden = !!selected;
     controls.hidden = player.hidden = caption.hidden = buttons.hidden = reason.hidden = !selected;
-    remove.hidden = !selected;
+    remove.hidden = !s;
     remove.disabled = isBusy() || deleting;
     use.disabled = !s || isBusy();
     quality.hidden = !s || !["fast","pika"].includes(s.mode);
     quality.disabled = isBusy();
-    const why = selected?.available === false ? t.noSource : "";
+    const why = selected?.available === false ? (selected.upscale ? t.noOriginal : t.noSource) : "";
     reason.textContent = why;
     upscale.disabled = !selected || !!why || isBusy();
     upscale.textContent = isAI(selected) ? t.adjust : t.upscale;
@@ -102,7 +109,7 @@ export function createLibrary({t,el,main,ui,read,write,request,fail,restore,subm
       const s = item.settings;
       const dimensions = item.upscale || s;
       player.style.setProperty("--ratio",dimensions?.width / dimensions?.height || 1);
-      caption.textContent = [item.upscale ? badge(item) : "",s && t[s.mode],
+      caption.textContent = [clipTitle(item),item.upscale ? badge(item) : "",s && t[s.mode],
         dimensions && dimensions.width+" × "+dimensions.height,
         s && t.seed+" "+s.seed,new Date(item.time).toLocaleString("en-GB")].filter(Boolean).join(" · ");
       if (autoplay) player.play().catch(e => { if (e.name !== "AbortError") fail(e); });
@@ -112,8 +119,9 @@ export function createLibrary({t,el,main,ui,read,write,request,fail,restore,subm
   async function refresh(preferred) {
     const token = ++serial;
     try {
-      const {items,seed} = await request("/bravikron/h3-director/clips");
+      const {items,seed,maxCost} = await request("/bravikron/h3-director/clips");
       if (token !== serial) return;
+      remember(maxCost);
       unavailable = seed.reason || "";
       rail.replaceChildren();
       for (const item of items) {
@@ -129,11 +137,16 @@ export function createLibrary({t,el,main,ui,read,write,request,fail,restore,subm
         const dims = item.upscale || s;
         const stamp = new Date(item.time).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
         const label = (item.upscale ? badge(item) : t[s?.mode] || t.clip);
-        button.title = [label,stamp,item.file].join(" · ");
+        const name = clipTitle(item);
+        button.title = [name,label,stamp,item.file].filter(Boolean).join(" · ");
         button.setAttribute("aria-label",button.title);
         thumb.style.aspectRatio = dims?.width / dims?.height || 1;
         thumb.onloadedmetadata = () => { thumb.style.aspectRatio = thumb.videoWidth/thumb.videoHeight; };
-        el(button,"span",label);
+        const text = el(button,"span",name ? "" : label);
+        if (name) {
+          el(text,"b",name);
+          el(text,"small",label);
+        }
         button.onclick = () => select(item,true);
       }
       if (!items.length) el(rail,"div",t.noClips,"hint");

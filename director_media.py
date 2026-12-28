@@ -5,6 +5,9 @@ import gc
 import ipaddress
 import json
 import os
+from functools import lru_cache
+from contextlib import suppress
+from itertools import count
 from pathlib import Path
 import re
 import subprocess
@@ -26,6 +29,102 @@ VAE = "ema_vae_fp16.safetensors"
 
 def folder():
     return Path(folder_paths.get_output_directory()) / "H3" / "Director"
+
+
+# Names Director gives to unnamed clips. SaveVideo appends its own counter.
+_CLIP = re.compile(
+    r"H3-(?P<job>[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})(?P<suffix>_[0-9]+_|-1080)\.mp4"
+)
+_LABEL = re.compile(r'[^/\\:*?"<>|\x00-\x1f]{1,60}')
+_RESERVED = re.compile(r"(?:con|nul|prn|aux|conin\$|conout\$|(?:com|lpt)[1-9\u00b9\u00b2\u00b3]) *(?:\.|$)", re.I)
+
+
+def clip_parts(name):
+    return _CLIP.fullmatch(name)
+
+
+def clean_label(value):
+    """Return a safe clip name, or nothing. The browser cleans it first."""
+    if (not isinstance(value, str) or not _LABEL.fullmatch(value) or ".." in value
+            or value != value.strip() or value.endswith(".") or _RESERVED.match(value)):
+        return ""
+    try:
+        return value if len(value.encode()) <= 180 else ""
+    except UnicodeEncodeError:
+        return ""
+
+
+def job_id(settings):
+    try:
+        value = settings["id"]
+        return value if str(UUID(value)) == value else ""
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return ""
+
+
+def saved_video(directory, job):
+    matches = [p for p in directory.glob(f"H3-{job}_*_.mp4")
+               if clip_parts(p.name) and p.is_file() and not p.is_symlink()]
+    if len(matches) != 1:
+        raise RuntimeError(TEXT["noClip"].format(id=job))
+    return matches[0]
+
+
+def publish(temp, fallback, label, data):
+    """Give a finished video its name and settings file. Never overwrite either."""
+    root = temp.parent
+    names = (label if n == 1 else f"{label} {n}" for n in count(1)) if label else (fallback,)
+    for stem in names:
+        clip, side = root / f"{stem}.mp4", root / f"{stem}.json"
+        taken = {p.name.casefold() for p in root.iterdir() if p != temp}
+        if {clip.name.casefold(), side.name.casefold()} & taken:
+            if not label:
+                raise FileExistsError(clip.name)
+            continue
+        body = json.dumps({**data, "file": clip.name}, ensure_ascii=False, indent=2)
+        try:
+            # The settings file reserves the name: rename() replaces files on Linux.
+            with side.open("x", encoding="utf-8") as stream:
+                stream.write(body)
+        except FileExistsError:
+            if not label:
+                raise
+            continue
+        except OSError:
+            with suppress(OSError):
+                side.unlink()
+            if not label:
+                raise
+            break
+        try:
+            if clip != temp:
+                temp.rename(clip)
+            return clip
+        except OSError:
+            with suppress(OSError):
+                side.unlink()
+            if not label:
+                raise
+            break
+    # The chosen name did not work on this disk. Keep the finished video anyway.
+    return publish(temp, fallback, "", data)
+
+
+def save_named(video, job, label, data, metadata):
+    from comfy_api.latest import Types
+    root = folder()
+    root.mkdir(parents=True, exist_ok=True)
+    # Hidden from Recent clips until its settings file exists.
+    temp = root / f"H3-{job}_00001_.mp4"
+    if temp.exists():
+        raise RuntimeError(TEXT["noClip"].format(id=job))
+    try:
+        video.save_to(str(temp), format=Types.VideoContainer.MP4,
+                      codec=Types.VideoCodec.AUTO, metadata=metadata)
+    except BaseException:
+        temp.unlink(missing_ok=True)
+        raise
+    return publish(temp, temp.stem, label, data)
 
 
 def source(name):
@@ -75,12 +174,33 @@ def seed_status():
         return {"reason": TEXT["seedVersion"]}
 
 
+@lru_cache(maxsize=4096)
+def completed_cost(path, revision, side_revision):
+    # Cache only the number. A replaced MP4 or JSON changes the cache key.
+    data = record(path)
+    settings = data.get("settings", {})
+    if data.get("upscale") or not job_id(settings):
+        return 0
+    w, h, frames = (settings.get(k) for k in ("width", "height", "length"))
+    if not all(type(n) is int and n > 0 for n in (w, h, frames)):
+        return 0
+    return w * h * frames
+
+
 def library():
     files = []
+    max_cost = 0
     for path in folder().glob("*.mp4"):
         try:
-            if not path.is_symlink() and path.is_file():
-                files.append((path.stat().st_mtime_ns, path))
+            if path.is_symlink() or not path.is_file():
+                continue
+            stamp = path.stat().st_mtime_ns
+            side = path.with_suffix(".json")
+            if side.is_file() and not side.is_symlink():
+                max_cost = max(max_cost, completed_cost(path, stamp, side.stat().st_mtime_ns))
+            elif clip_parts(path.name):
+                continue
+            files.append((stamp, path))
         except OSError:
             continue
     items = []
@@ -88,7 +208,7 @@ def library():
     for stamp, path in sorted(files, reverse=True)[:30]:
         data = record(path)
         # Native SaveVideo creates the MP4 before the archive node finishes.
-        if not data and path.name.startswith("H3-") and not path.with_suffix(".json").exists():
+        if not data and clip_parts(path.name):
             continue
         try:
             _, detail, detail_size = inputs(path, data, cached)
@@ -99,7 +219,7 @@ def library():
             available = reuse = False
         items.append({"detailSize":detail_size,"reuse":reuse,"available":available,"file": path.name, "time": stamp // 1_000_000, "revision": str(stamp),
                       "settings": data.get("settings"), "upscale": data.get("upscale")})
-    return {"items": items, "seed": seed_status()}
+    return {"items": items, "seed": seed_status(), "maxCost": max_cost}
 
 
 @routes.get(BASE + "/clips")
@@ -118,18 +238,14 @@ def delete_pair(name, revision):
     side = clip.with_suffix(".json")
     if side.is_symlink() or side.resolve().parent != root:
         raise ValueError(TEXT["invalidDelete"])
-    paired = side.exists()
-    if paired:
-        if not side.is_file() or side.stat().st_size > 8_000_000:
-            raise ValueError(TEXT["invalidDelete"])
-        data = json.loads(side.read_bytes())
-        if not isinstance(data, dict) or data.get("file") != name:
-            raise ValueError(TEXT["invalidDelete"])
-    elif name.startswith("H3-"):
+    data = record(clip)
+    job = job_id(data.get("settings"))
+    parts = clip_parts(name)
+    # Only a settings file written by Director for this exact clip allows deletion.
+    if not job or (parts and parts["suffix"] != "-1080" and parts["job"] != job):
         raise ValueError(TEXT["invalidDelete"])
     clip.unlink()
-    if paired:
-        side.unlink()
+    side.unlink()
 
 
 @routes.post(BASE + "/delete")
@@ -345,7 +461,7 @@ def cached_source():
                 saved[video.metadata.get("comment"), size] = cache
         except (OSError, ValueError):
             pass
-    for path in folder().glob("H3-*-1080.mp4"):
+    for path in folder().glob("*1080*.mp4"):
         if path.is_symlink() or not path.is_file():
             continue
         up = record(path).get("upscale")
@@ -628,9 +744,11 @@ def upscale(task):
     dest = folder() / f"H3-{uuid4()}-1080.mp4"
     temp = dest.with_suffix(".partial")
     cache_temp = dest.with_suffix(".detail-partial")
-    side = dest.with_suffix(".json")
-    side_temp = dest.with_suffix(".json-partial")
     info = record(src)
+    label = clean_label((info.get("settings") or {}).get("clipName"))
+    if label:
+        # Keep the number of "name 2.mp4", then mark the copy.
+        label = (src.stem if re.fullmatch(re.escape(label) + r"(?: \d+)?", src.stem) else label) + " 1080p"
     try:
         started = perf_counter()
         transcode(src,temp,detail,cache_temp,config,job)
@@ -638,19 +756,11 @@ def upscale(task):
         mm.throw_exception_if_processing_interrupted()
         if cache_temp.is_file() and cache_temp.stat().st_size <= CACHE_LIMIT:
             cache_temp.replace(detail_cache())
-        data = {"version":1,"file":dest.name,"settings":info.get("settings"),
-                "prompt":info.get("prompt"),"upscale":config}
-        with side_temp.open("x", encoding="utf-8") as stream:
-            json.dump(data,stream,ensure_ascii=False,indent=2)
         mm.throw_exception_if_processing_interrupted()
-        side_temp.rename(side)
-        try:
-            temp.rename(dest)
-        except OSError:
-            side.unlink(missing_ok=True)
-            raise
+        dest = publish(temp, dest.stem, label, {"version":1,"settings":info.get("settings"),
+                       "prompt":info.get("prompt"),"upscale":config})
         return {"ui":{"director_file":[dest.name]},"result":()}
     finally:
         UPSCALE.pop(job,None)
-        for path in (temp,cache_temp,side_temp):
+        for path in (temp,cache_temp):
             path.unlink(missing_ok=True)

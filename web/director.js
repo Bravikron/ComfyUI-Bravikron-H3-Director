@@ -1,5 +1,5 @@
 import { createDownloads } from "./downloads.js";
-import { sizes, modes, settings, profileControls, graph } from "./profiles.js";
+import { sizes, modes, settings, profileControls, graph, cleanClipName } from "./profiles.js";
 import { createLibrary } from "./library.js";
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
@@ -116,10 +116,20 @@ function director(t) {
   const key = type + ".v1." + location.pathname;
   const read = name => JSON.parse(localStorage.getItem(key+name) || "null");
   const write = (name,value) => localStorage.setItem(key+name,JSON.stringify(value));
-  const blankClip = () => ({photo:"",mode:"pika",format:"9:16",size:"medium",seconds:5,
+  const blankClip = () => ({clipName:"",photo:"",mode:"pika",format:"9:16",size:"medium",seconds:5,
     lastPhoto:"",same:false,action:"",speech:"",variations:1,expert:{},loras:[],seed:newSeed(),locked:false});
   const draft = {gpu:16,...blankClip(),...read(".draft")};
   const save = () => write(".draft",draft);
+  const clipName = el(left,"input","","clipName");
+  clipName.placeholder = t.clipName;
+  clipName.setAttribute("aria-label",t.clipName);
+  clipName.title = t.clipNameHint;
+  clipName.value = draft.clipName || "";
+  clipName.oninput = () => { draft.clipName = clipName.value; save(); };
+  clipName.onchange = () => {
+    clipName.value = draft.clipName = cleanClipName(clipName.value);
+    save();
+  };
   const choices = [];
   photo.setAttribute("aria-label",t.photo);
   const compact = el(right,"div","","compact");
@@ -136,6 +146,9 @@ function director(t) {
     }
   }
   group("mode",Object.keys(modes));
+  const modeHint = el(right,"div","","hint");
+  compact.before(modeHint);
+  modeHint.setAttribute("aria-live","polite");
   group("format",Object.keys(sizes));
   group("size",["small","medium","large"]);
   group("seconds",[3,5,7]);
@@ -453,7 +466,7 @@ function director(t) {
   }
   window.addEventListener("resize",resizeAction);
   css.addEventListener("load",resizeAction);
-  const profile = profileControls({t,more,draft,el,request,render,save});
+  const profile = profileControls({t,more,draft,el,request,render,save,read,write});
   const details = el(more,"details");
   el(details,"summary",t.models);
   const fields = el(details,"div");
@@ -472,6 +485,7 @@ function director(t) {
     if (!modes[restored.mode] || !sizes[restored.format]) throw new Error(t.invalid);
     for (const key of Object.keys(draft)) delete draft[key];
     Object.assign(draft,restored,{gpuChosen:true});
+    clipName.value = draft.clipName || "";
     areas.action.value = draft.action;
     areas.speech.value = draft.speech;
     seed.value = draft.seed;
@@ -482,7 +496,7 @@ function director(t) {
   }
   let job = read(".job"), busy = false, loaded = false, stopping = false;
   const library = createLibrary({t,el,main,ui,read,write,request,fail:e=>fail(e),restore,submit,
-    isBusy:() => !!job || busy || !loaded});
+    remember:profile.remember,isBusy:() => !!job || busy || !loaded});
   const status = el(left,"footer");
   status.setAttribute("role","status");
   const lastSeed = el(left,"div","","previous");
@@ -514,6 +528,7 @@ function director(t) {
   }
   function applyClip(clip) {
     Object.assign(draft,clip);
+    clipName.value = draft.clipName || "";
     areas.action.value = draft.action;
     areas.speech.value = draft.speech;
     seed.value = draft.seed;
@@ -546,6 +561,7 @@ function director(t) {
   function revealModels() { details.open = more.open = true; }
   function render() {
     choices.forEach(sync => sync());
+    modeHint.textContent = t.modeHints[draft.mode];
     const s = settings(draft);
     profile.sync(s);
     for (const button of [photo,last]) button.style.aspectRatio = s.width+" / "+s.height;
@@ -682,7 +698,7 @@ function director(t) {
 
   function owned(item,id) {
     return item[1] === id && item[2]?.["18"]?.class_type === type &&
-      (item[2]?.["17"]?.inputs?.filename_prefix === "H3/Director/H3-"+id ||
+      (item[3]?.extra_pnginfo?.h3_director?.id === id ||
        item[3]?.extra_pnginfo?.h3_upscale?.id === id);
   }
   let timer, submitting = false;
@@ -739,6 +755,7 @@ function director(t) {
         const file = h.outputs?.["18"]?.director_file?.[0];
         if (file) {
           const submitted = read(".submitted");
+          if (submitted?.id === id && !submitted.up) profile.remember(submitted.cost);
           const used = h.prompt?.[2]?.["7"]?.inputs?.noise_seed ?? (submitted?.id === id ? submitted.seed : null);
           if (used != null) {
             write(".lastSeed",used);
@@ -789,6 +806,7 @@ function director(t) {
         s = {...settings({...restored,mode:"quality",variations:1,expert:geometry}),id};
       }
       if (!up) {
+        s.clipName = cleanClipName(s.clipName);
         // Leave unfinished rows in the editor, never in the clip or its workflow.
         s.loras = structuredClone(s.loras.filter(row => row.file));
         const enabled = s.loras.filter(row => row.enabled);
@@ -832,6 +850,7 @@ function director(t) {
           extra_data:{extra_pnginfo:{h3_upscale:clip}}} :
           {prompt:graph(clip,type),extra_data:{extra_pnginfo:{h3_director:clip}}};
         const entry = {id:clip.id,seed:clip.seed,steps:clip.steps,up,kind,index:i+1,count};
+        if (!up) entry.cost = clip.width*clip.height*clip.length;
         batch.push(entry);
         write(".batch",batch);
         if (!i) { track(entry); update(); }

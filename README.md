@@ -1,4 +1,4 @@
-# Bravikron H3 Director · 0.9.0 beta
+# Bravikron H3 Director · 0.9.1 beta
 
 [![Orange robot holding a sign that says Bravikron H3 Director](web/cover.jpg)](https://bravikron.com/h3-director/)
 
@@ -168,6 +168,15 @@ All three runs produced identical pictures. We used `--vram-headroom` to leave m
 In **More → Your GPU**, the 8 GB and 12 GB profiles offer the same sizes and lengths as 16 GB. Choosing a profile does not set a memory limit.
 
 **Still untested by us** — Cards with 24 GB or more, XL, Expert and Full AI upscaling.
+
+## Changelog
+
+### 0.9.1
+
+- Set an optional **Clip name** under the photo. The file is saved as `name.mp4`, then `name 2.mp4`. Upscaled copies become `name 1080p.mp4`.
+- Recent clips show the name.
+- Director remembers completed clip sizes and warns less often on 32 GB cards.
+- A short hint explains the selected mode.
 
 ## Licenses
 

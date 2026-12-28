@@ -38,8 +38,8 @@ class BravikronH3Director:
         task = (extra_pnginfo or {}).get("h3_upscale")
         if video is None and task:
             return director_media.upscale(task)
-        # The visible launcher has no connections. Only the submitted graph
-        # connects the native SaveVideo output, after the MP4 has been closed.
+        # The visible launcher has no connections. Only the submitted graph has a
+        # video: from SaveVideo, already on disk, or unsaved for a named clip.
         if video is None:
             return ()
         settings = (extra_pnginfo or {}).get("h3_director")
@@ -47,14 +47,18 @@ class BravikronH3Director:
             raise ValueError(TEXT["noSettings"])
         job = str(UUID(settings["id"]))
         folder = Path(folder_paths.get_output_directory()) / "H3" / "Director"
-        clips = list(folder.glob(f"H3-{job}_[0-9]*_.mp4"))
-        if len(clips) != 1:
-            raise RuntimeError(TEXT["noClip"].format(id=job))
-        clip = clips[0]
-        record = {"version": 1, "file": clip.name, "settings": settings, "prompt": prompt}
-        data = json.dumps(record, ensure_ascii=False, indent=2)
-        with clip.with_suffix(".json").open("x", encoding="utf-8") as stream:
-            stream.write(data)
+        record = {"version": 1, "settings": settings, "prompt": prompt}
+        if settings.get("clipName"):
+            # Named clips skip SaveVideo, which would add its counter to the name.
+            from comfy.cli_args import args
+            metadata = None if args.disable_metadata else {**extra_pnginfo, "prompt": prompt}
+            clip = director_media.save_named(
+                video, job, director_media.clean_label(settings["clipName"]), record, metadata)
+            # List the final file, so ComfyUI's own history can open it.
+            saved = {"filename": clip.name, "subfolder": "H3/Director", "type": "output"}
+            return {"ui": {"director_file": [clip.name], "images": [saved], "animated": (True,)}, "result": ()}
+        clip = director_media.saved_video(folder, job)
+        director_media.publish(clip, clip.stem, "", record)
         return {"ui": {"director_file": [clip.name]}, "result": ()}
 
 
