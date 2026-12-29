@@ -1,5 +1,5 @@
 import { createDownloads } from "./downloads.js";
-import { sizes, modes, settings, profileControls, graph, cleanClipName } from "./profiles.js";
+import { sizes, modes, settings, profileControls, graph, cleanClipName, byTime, nextMoment, checkMoments } from "./profiles.js";
 import { createLibrary } from "./library.js";
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
@@ -112,14 +112,118 @@ function director(t) {
     draft.same = false;
     save(); preview(); previewLast(); render(); update();
   };
-  const info = el(left,"div","","info");
+
   const key = type + ".v1." + location.pathname;
   const read = name => JSON.parse(localStorage.getItem(key+name) || "null");
   const write = (name,value) => localStorage.setItem(key+name,JSON.stringify(value));
   const blankClip = () => ({clipName:"",photo:"",mode:"pika",format:"9:16",size:"medium",seconds:5,
-    lastPhoto:"",same:false,action:"",speech:"",variations:1,expert:{},loras:[],seed:newSeed(),locked:false});
+    lastPhoto:"",same:false,timedPhotos:[],action:"",speech:"",variations:1,expert:{},loras:[],seed:newSeed(),locked:false});
   const draft = {gpu:16,...blankClip(),...read(".draft")};
   const save = () => write(".draft",draft);
+  const ending = el(left,"details","","ending");
+  el(ending,"summary",t.lastFrame);
+  const moments = el(left,"details","","moments");
+  const momentTitle = el(moments,"summary",t.moments);
+  const momentList = el(moments,"div");
+  const momentPicker = picker.cloneNode();
+  moments.append(momentPicker);
+  const addMoment = el(moments,"button",t.last);
+  const tips = el(moments,"ul","","hint");
+  for (const tip of t.momentTips) el(tips,"li",tip);
+  const timeNote = el(left,"div","","hint timeNote");
+  timeNote.setAttribute("role","status");
+  const photoNote = el(left,"small","","photoNote");
+  photoNote.setAttribute("role","alert");
+  const cards = new Map();
+  let replacing;
+  function chooseMoment(entry) {
+    replacing = entry;
+    momentPicker.click();
+  }
+  addMoment.onclick = () => chooseMoment(null);
+  momentPicker.onchange = () => {
+    upload(momentPicker.files[0],false,{entry:replacing});
+    replacing = null;
+    momentPicker.value = "";
+  };
+  function photoUrl(file) {
+    return api.apiURL("/view?" + new URLSearchParams({filename:file.split("/").pop(),subfolder:"H3Director",type:"input"}));
+  }
+  function missing(label,file) {
+    return label.replace("{file}",()=>file.split("/").pop());
+  }
+  function showMissing() {
+    const messages = [];
+    if (draft.photo && img.dataset.missing) messages.push(missing(t.missingFirst,draft.photo));
+    if (!draft.same && draft.lastPhoto && lastImg.dataset.missing)
+      messages.push(missing(t.missingLast,draft.lastPhoto));
+    for (const [entry,{image}] of cards) {
+      if (image.dataset.missing)
+        messages.push(missing(t.missingPhoto,entry.file).replace("{time}",entry.time));
+    }
+    photoNote.textContent = messages.join("\n");
+  }
+  function showTiming(s) {
+    const {error,hint} = checkMoments(s,t);
+    timeNote.textContent = error || hint;
+    timeNote.classList.toggle("invalid",!!error);
+  }
+  function momentCard(entry) {
+    const row = el(momentList,"div","","moment");
+    const replace = el(row,"button",t.momentReplace,"photo");
+    replace.title = t.momentReplace;
+    replace.setAttribute("aria-label",t.momentReplace);
+    replace.onclick = () => chooseMoment(entry);
+    const image = el(replace,"img");
+    image.alt = t.crop;
+    image.hidden = true;
+    image.onload = () => { image.hidden = false; delete image.dataset.missing; showMissing(); };
+    image.onerror = () => { image.dataset.missing = "1"; showMissing(); };
+    image.src = photoUrl(entry.file);
+    const controls = el(row,"div");
+    const label = el(controls,"label");
+    const time = el(label,"input");
+    Object.assign(time,{type:"number",min:"0",step:"0.1",value:entry.time ?? ""});
+    time.setAttribute("aria-label",t.momentTime);
+    label.append(t.unit);
+    time.oninput = () => {
+      entry.time = time.value === "" ? null : time.valueAsNumber;
+      draft.timedPhotos.sort(byTime);
+      save(); showTiming(settings(draft)); showMissing();
+    };
+    time.onblur = () => syncMoments(settings(draft));
+    time.onkeydown = e => { if (e.key === "Enter") time.blur(); };
+    el(controls,"button",t.momentRemove).onclick = () => {
+      draft.timedPhotos = draft.timedPhotos.filter(p => p !== entry);
+      save(); render();
+    };
+    return {row,replace,image};
+  }
+  function syncMoments(s) {
+    for (const [entry,card] of cards) {
+      if (!draft.timedPhotos.includes(entry)) {
+        card.row.remove();
+        cards.delete(entry);
+      }
+    }
+    draft.timedPhotos.sort(byTime).forEach((entry,i) => {
+      if (!cards.has(entry)) {
+        cards.set(entry,momentCard(entry));
+        moments.open = true;
+      }
+      const {row,replace} = cards.get(entry);
+      replace.style.aspectRatio = s.width+" / "+s.height;
+      const before = momentList.children[i];
+      if (before !== row) momentList.insertBefore(row,before || null);
+    });
+    const count = cards.size;
+    momentTitle.textContent = t.moments + (count ? " ("+count+"/3)" : "");
+    addMoment.hidden = count >= 3;
+    showTiming(s);
+    showMissing();
+  }
+
+  const info = el(left,"div","","info");
   const clipName = el(left,"input","","clipName");
   clipName.placeholder = t.clipName;
   clipName.setAttribute("aria-label",t.clipName);
@@ -176,7 +280,8 @@ function director(t) {
   el(right,"div",t.lineHint,"hint");
   const more = el(right,"details");
   el(more,"summary",t.more);
-  const end = el(more,"div","","end");
+  const end = el(ending,"div","","end");
+  ending.open = !!(draft.lastPhoto || draft.same);
   const last = el(end,"button",t.last,"photo last");
   last.setAttribute("aria-label",t.last);
   const lastImg = el(last,"img");
@@ -185,7 +290,6 @@ function director(t) {
   const lastPicker = picker.cloneNode();
   end.append(lastPicker);
   const tools = el(end,"div");
-  el(tools,"div",t.lastFrame);
   const same = el(tools,"button",t.same);
   const clear = el(tools,"button",t.clear);
   same.title = t.tip_same;
@@ -477,7 +581,7 @@ function director(t) {
       shift_video,shift_audio,groupId,variation,...values} = structuredClone(saved);
     const seconds = values.seconds ?? [3,5,7].reduce((a,b) =>
       Math.abs(length-b*24)<Math.abs(length-a*24) ? b : a);
-    return {format:"9:16",size:"small",lastPhoto:lastFrame || "",same:false,
+    return {format:"9:16",size:"small",lastPhoto:lastFrame || "",same:false,timedPhotos:[],
       gpu:16,variations:1,expert:{},locked:false,loras:[],speech:"",...values,seconds};
   }
   async function restore(saved) {
@@ -485,6 +589,8 @@ function director(t) {
     if (!modes[restored.mode] || !sizes[restored.format]) throw new Error(t.invalid);
     for (const key of Object.keys(draft)) delete draft[key];
     Object.assign(draft,restored,{gpuChosen:true});
+    moments.open = !!draft.timedPhotos.length;
+    ending.open = !!(draft.lastPhoto || draft.same);
     clipName.value = draft.clipName || "";
     areas.action.value = draft.action;
     areas.speech.value = draft.speech;
@@ -528,6 +634,8 @@ function director(t) {
   }
   function applyClip(clip) {
     Object.assign(draft,clip);
+    moments.open = !!draft.timedPhotos.length;
+    ending.open = !!(draft.lastPhoto || draft.same);
     clipName.value = draft.clipName || "";
     areas.action.value = draft.action;
     areas.speech.value = draft.speech;
@@ -569,7 +677,9 @@ function director(t) {
     padlock.hidden = !draft.locked;
     lock.textContent = draft.locked ? t.unlock : t.lock;
     lock.title = draft.locked ? t.tip_unlock : t.tip_lock;
-    textOnly.hidden = !!draft.photo;
+    textOnly.hidden = !!draft.photo || !!draft.timedPhotos.length;
+    ending.hidden = !draft.photo;
+    syncMoments(s);
     clearPhoto.hidden = !draft.photo;
     last.disabled = same.disabled = busy || !draft.photo;
     same.setAttribute("aria-pressed",String(draft.same));
@@ -589,6 +699,7 @@ function director(t) {
     stop.hidden = !job;
     stop.disabled = !job || (busy && !submitting) || stopping;
     refresh.disabled = busy;
+    moments.inert = busy;
     clearPhoto.disabled = photo.disabled = busy;
     last.disabled = same.disabled = busy || !draft.photo;
     clear.disabled = busy || !(draft.same || draft.lastPhoto);
@@ -643,6 +754,8 @@ function director(t) {
   };
   function preview() {
     img.hidden = true;
+    delete img.dataset.missing;
+    showMissing();
     if (!draft.photo) {
       img.onload = img.onerror = null;
       img.removeAttribute("src");
@@ -650,18 +763,20 @@ function director(t) {
       return;
     }
     img.onload = () => { img.hidden = false; photo.title = t.crop; };
-    img.onerror = () => { img.hidden = true; error.textContent = t.lost; };
-    img.src = api.apiURL("/view?" + new URLSearchParams({filename:draft.photo.split("/").pop(),subfolder:"H3Director",type:"input"}));
+    img.onerror = () => { if (draft.photo) { img.hidden = true; img.dataset.missing = "1"; showMissing(); } };
+    img.src = photoUrl(draft.photo);
   }
   function previewLast() {
     const file = draft.same ? draft.photo : draft.lastPhoto;
     lastImg.hidden = true;
+    delete lastImg.dataset.missing;
+    showMissing();
     if (!file) { lastImg.removeAttribute("src"); return; }
     lastImg.onload = () => { lastImg.hidden = false; };
-    lastImg.onerror = () => { if (lastImg.hasAttribute("src")) error.textContent = t.lost; };
-    lastImg.src = api.apiURL("/view?" + new URLSearchParams({filename:file.split("/").pop(),subfolder:"H3Director",type:"input"}));
+    lastImg.onerror = () => { if (lastImg.hasAttribute("src")) { lastImg.dataset.missing = "1"; showMissing(); } };
+    lastImg.src = photoUrl(file);
   }
-  async function upload(file,isLast=false) {
+  async function upload(file,isLast=false,moment=null) {
     if (!file || busy || (isLast && !draft.photo)) return;
     busy = true;
     update();
@@ -676,7 +791,14 @@ function director(t) {
       data.append("subfolder","H3Director");
       data.append("type","input");
       const result = await request("/upload/image",data);
-      if (isLast) {
+      if (moment) {
+        const {entry} = moment;
+        const list = draft.timedPhotos;
+        const next = {file:"H3Director/"+result.name,time:entry ? entry.time : nextMoment(settings(draft))};
+        if (entry && list.includes(entry)) list.splice(list.indexOf(entry),1,next);
+        else if (!entry && list.length < 3) list.push(next);
+        list.sort(byTime);
+      } else if (isLast) {
         draft.lastPhoto = "H3Director/"+result.name;
         draft.same = false;
       } else {
@@ -787,9 +909,9 @@ function director(t) {
       const id = uuid();
       if (kind === "make") {
         if (!draft.action.trim()) throw new Error(t.need);
-        if (draft.photo && img.hidden) throw new Error(t.lost);
+        if (draft.photo && img.hidden) throw new Error(missing(t.missingFirst,draft.photo));
         if (!seed.validity.valid) { more.open = true; throw new Error(t.badSeed); }
-        if (!draft.same && draft.lastPhoto && lastImg.hidden) { more.open = true; throw new Error(t.lost); }
+        if (!draft.same && draft.lastPhoto && lastImg.hidden) { ending.open = true; throw new Error(missing(t.missingLast,draft.lastPhoto)); }
         for (const [name,select] of Object.entries(selects)) {
           if (select.parentElement.hidden) continue;
           if (!select.value) { revealModels(); throw new Error(t.invalid); }
@@ -806,6 +928,24 @@ function director(t) {
         s = {...settings({...restored,mode:"quality",variations:1,expert:geometry}),id};
       }
       if (!up) {
+        s.timedPhotos = structuredClone(s.timedPhotos).sort(byTime);
+        const timing = checkMoments(s,t);
+        if (timing.error || s.timedPhotos.length > 3) {
+          moments.open = true;
+          throw new Error(timing.error || t.invalid);
+        }
+        if (s.timedPhotos.length) {
+          busy = true;
+          update();
+          try {
+            await Promise.all(s.timedPhotos.map(async ({file,time},index) => {
+              const image = kind === "make" ? cards.get(draft.timedPhotos[index]).image : new Image();
+              if (kind !== "make") image.src = photoUrl(file);
+              try { await image.decode(); }
+              catch { throw new Error(missing(t.missingPhoto,file).replace("{time}",time)); }
+            }));
+          } finally { busy = false; }
+        }
         s.clipName = cleanClipName(s.clipName);
         // Leave unfinished rows in the editor, never in the clip or its workflow.
         s.loras = structuredClone(s.loras.filter(row => row.file));

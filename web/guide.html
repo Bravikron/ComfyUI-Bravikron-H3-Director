@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bravikron H3 Director</title><style>body{background:#151921;color:#eef1fa;font:17px/1.6 system-ui;margin:32px auto 80px;max-width:860px;padding:0 20px;overflow-wrap:anywhere}h1,h2,h3{line-height:1.2}h2{margin-top:2em;border-top:1px solid #414a59;padding-top:1em}img{width:100%;border-radius:10px}a,h3{color:#8ee4ce}li{margin:10px 0}div{overflow:auto}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #414a59;padding:10px;text-align:left}th,pre{background:#242b38}pre{padding:16px;white-space:pre-wrap;border-radius:8px;font-size:15px}</style><main><h1>Bravikron H3 Director · 0.9.1 beta</h1>
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bravikron H3 Director</title><style>body{background:#151921;color:#eef1fa;font:17px/1.6 system-ui;margin:32px auto 80px;max-width:860px;padding:0 20px;overflow-wrap:anywhere}h1,h2,h3{line-height:1.2}h2{margin-top:2em;border-top:1px solid #414a59;padding-top:1em}img{width:100%;border-radius:10px}a,h3{color:#8ee4ce}li{margin:10px 0}div{overflow:auto}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #414a59;padding:10px;text-align:left}th,pre{background:#242b38}pre{padding:16px;white-space:pre-wrap;border-radius:8px;font-size:15px}</style><main><h1>Bravikron H3 Director · 0.10.0 beta</h1>
 <p>Make a short video with sound in ComfyUI from a photo and a description, or from text alone.</p>
 <img src="director.png" alt="Bravikron H3 Director window">
 <!-- Short demo clip goes here. -->
@@ -32,7 +32,11 @@
 <h3>Photo or text only</h3>
 <p>Click <strong>Photo (optional)</strong> to choose an image. The preview shows the center crop for your format. For text only, leave the photo empty or click <strong>Remove photo</strong>.</p>
 <h3>Last frame</h3>
-<p>Start with a photo. Under <strong>More</strong>, click <strong>Add photo</strong> to guide the ending, or <strong>Same as first</strong> to aim for the starting image again.</p>
+<p>Start with a photo. Open <strong>Last frame (optional)</strong> and click <strong>Add photo</strong> to guide the ending, or <strong>Same as first</strong> to aim for the starting image again.</p>
+<h3>Timed photos</h3>
+<p>Open <strong>Add a photo at a moment</strong> below the first photo. Click <strong>Add photo</strong> up to three times. Change the time in seconds, click a thumbnail to replace it, or click <strong>Remove</strong>. You can leave the first photo empty. <strong>Use settings</strong> and <strong>Variations</strong> keep timed photos. Presets skip them.</p>
+<p>Start with a photo of a man facing the camera. At 4 s, add a close-up of him smiling with a blue mug. In <strong>Action</strong>, describe the movement between the two photos.</p>
+<blockquote>He picks up a blue mug, raises it to his chin, turns his head and smiles while the camera slowly moves in.</blockquote>
 <h3>LoRA</h3>
 <p>A LoRA is an extra model that can guide a style or character. In <strong>More</strong>, click <strong>+ Add LoRA</strong>, choose a file and start with strength 1. If it needs a <strong>Trigger word</strong>, enter it once and Director will add it to the description.</p>
 <h3>Presets</h3>

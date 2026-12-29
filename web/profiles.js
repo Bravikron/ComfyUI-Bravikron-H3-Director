@@ -60,6 +60,44 @@ export function settings(d) {
   return result;
 }
 
+const frameAt = seconds => Math.round(seconds * 24);
+export const byTime = (a,b) => a.time - b.time;
+
+export function nextMoment(s) {
+  const end = s.expert?.length != null ? (s.length-1)/24 : s.seconds;
+  const times = s.timedPhotos.map(p => p.time).filter(n => n > 0 && n < end).sort((a,b)=>a-b);
+  let start = 0, gap = 0, middle = 0;
+  for (const stop of [...times,end]) {
+    if (stop-start > gap) {
+      gap = stop-start;
+      middle = (start+stop)/2;
+    }
+    start = stop;
+  }
+  return Math.round(middle*10)/10;
+}
+
+export function checkMoments(s,t) {
+  const photos = s.timedPhotos || [];
+  const last = s.length-1;
+  const frames = new Set();
+  const times = [];
+  if (s.photo) times.push(0);
+  if (s.lastFrame) times.push(last/24);
+  for (const {time} of photos) {
+    const frame = frameAt(time);
+    if (!Number.isFinite(time) || time < 0 || frame > last)
+      return {error:t.timeRange.replace("{time}",time ?? "…").replace("{end}",(last/24).toFixed(2))};
+    if (frame === 0 && s.photo) return {error:t.timeFirst};
+    if (frame === last && s.lastFrame) return {error:t.timeLast};
+    if (frames.has(frame)) return {error:t.timeDuplicate.replace("{frame}",frame)};
+    frames.add(frame);
+    times.push(time);
+  }
+  times.sort((a,b)=>a-b);
+  return {hint:times.some((n,i)=>i && n-times[i-1]<0.25) ? t.timeClose : ""};
+}
+
 export function cleanClipName(value) {
   // Keep it valid as a filename on Windows and Linux.
   let name = String(value ?? "")
@@ -248,6 +286,16 @@ export function graph(s,type) {
     chain[22] = scale(["21",0]);
     frames.last_frame = ["22",0];
   }
+  let conditioning = ["10",0];
+  for (const [i,{file,time}] of [...(s.timedPhotos || [])].sort(byTime).entries()) {
+    // Keep guide IDs separate from the variable-length numeric LoRA chain.
+    const id = "moment"+i;
+    chain[id+"Load"] = node("LoadImage",{image:file});
+    chain[id+"Crop"] = scale([id+"Load",0]);
+    chain[id] = node("MiniMaxH3AddGuide",{positive:conditioning,latent:["10",1],
+      vae:["1",0],image:[id+"Crop",0],frame_idx:frameAt(time)});
+    conditioning = [id,0];
+  }
   return {
     ...chain,
     1: node("VAELoader",{vae_name:s.video}),
@@ -258,7 +306,7 @@ export function graph(s,type) {
     7: node("RandomNoise",{noise_seed:s.seed}),
     10: node("MiniMaxH3ImageToVideo",{clip:["3",0],vae:["1",0],...frames,prompt,width,height,length}),
     11: s.sigmas ? node("ManualSigmas",{sigmas:s.sigmas.join(", ")}) : node("BasicScheduler",{model,scheduler:s.scheduler,steps:s.steps,denoise:1}),
-    12: node("BasicGuider",{model,conditioning:["10",0]}),
+    12: node("BasicGuider",{model,conditioning}),
     13: node("SamplerCustomAdvanced",{noise:["7",0],guider:["12",0],sampler:["6",0],sigmas:["11",0],latent_image:["10",1]}),
     14: node("VAEDecodeAudio",{samples:["13",0],vae:["2",0]}),
     15: node("VAEDecode",{samples:["13",0],vae:["1",0]}),

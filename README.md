@@ -1,4 +1,4 @@
-# Bravikron H3 Director · 0.9.1 beta
+# Bravikron H3 Director · 0.10.0 beta
 
 [![Orange robot holding a sign that says Bravikron H3 Director](web/cover.jpg)](https://bravikron.com/h3-director/)
 
@@ -8,7 +8,7 @@ Demo clip made with AI: MiniMax H3 in Bravikron H3 Director.
 
 Make a short video with sound in ComfyUI from a photo and a description, or from text alone.
 
-![Director window with the photo area, Action, Dialogue, Make and a finished clip](web/director.png)
+![Director with a first photo and a close-up of a man holding a blue mug at 4 seconds](web/director.png)
 
 **Before you download** — The [MiniMax H3 Community License](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE) excludes the EU, the UK, South Korea and the US. If you are in one of these regions, [request permission from MiniMax](https://platform.minimax.io/h3-license) before use.
 
@@ -91,7 +91,15 @@ Click **Photo (optional)** to choose an image. The preview shows the center crop
 
 ### Last frame
 
-Start with a photo. Under **More**, click **Add photo** to guide the ending, or **Same as first** to aim for the starting image again.
+Start with a photo. Open **Last frame (optional)** and click **Add photo** to guide the ending, or **Same as first** to aim for the starting image again.
+
+### Timed photos
+
+Open **Add a photo at a moment** below the first photo. Click **Add photo** up to three times. Change the time in seconds, click a thumbnail to replace it, or click **Remove**. You can leave the first photo empty. **Use settings** and **Variations** keep timed photos. Presets skip them.
+
+Start with a photo of a man facing the camera. At 4 s, add a close-up of him smiling with a blue mug. In **Action**, describe the movement between the two photos.
+
+> He picks up a blue mug, raises it to his chin, turns his head and smiles while the camera slowly moves in.
 
 ### LoRA
 
@@ -170,6 +178,11 @@ In **More → Your GPU**, the 8 GB and 12 GB profiles offer the same sizes and l
 **Still untested by us** — Cards with 24 GB or more, XL, Expert and Full AI upscaling.
 
 ## Changelog
+
+### 0.10.0
+
+- Add up to three photos at chosen times, with or without a first photo.
+- **Last frame** moved from **More** to just below the first photo.
 
 ### 0.9.1
 
