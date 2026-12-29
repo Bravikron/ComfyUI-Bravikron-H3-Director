@@ -11,7 +11,7 @@
       ],
       "size": [
         310,
-        92
+        116
       ],
       "flags": {},
       "order": 0,
@@ -20,6 +20,12 @@
         {
           "name": "video",
           "type": "VIDEO",
+          "link": null,
+          "shape": 7
+        },
+        {
+          "name": "prompt",
+          "type": "STRING",
           "link": null,
           "shape": 7
         }

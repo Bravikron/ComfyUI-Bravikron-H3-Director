@@ -187,7 +187,10 @@ export function profileControls({t,more,draft,el,request,render,save,read,write}
     save(); render();
   };
   function choose(field,value) {
-    if (field === "extended") field = value === "xl" ? "size" : "seconds";
+    if (field === "extended") {
+      field = value === "xl" ? "size" : "seconds";
+      if (draft[field] === value) value = field === "size" ? "large" : 7;
+    }
     draft[field] = value;
     if (field === "gpu") { draft.gpuChosen = true; }
     const e = draft.expert ||= {};
@@ -249,16 +252,16 @@ export function profileControls({t,more,draft,el,request,render,save,read,write}
 
 export function graph(s,type) {
   const {width,height,length,action,speech} = s;
-  const voice = speech.trim() ? "The subject says exactly " + JSON.stringify(speech.trim()) + "." : "No speech.";
+  const voice = speech.trim() ? "The subject says exactly " + JSON.stringify(speech.trim()) + "." : s.recording ? "" : "No speech.";
   const placed = action.includes("[line]");
-  const scene = placed ? action.replace("[line]",() => voice).replaceAll("[line]","") : action.trim()+" "+voice;
+  const scene = placed ? action.replace("[line]",() => voice).replaceAll("[line]","") : action.trim()+(voice ? " "+voice : "");
   const ending = s.lastFrame ? " At "+((length-1)/s.fps).toFixed(2)+" seconds, the final frame matches <Picture 2>." : "";
   const active = s.loras.filter(row => row.enabled && row.file && row.strength !== 0);
   const triggers = [...new Set(active.map(row => row.trigger.trim()).filter(Boolean))].join(", ");
   const prompt = [
     s.photo && "For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced." + ending,
     "integrated_multimodal_description: [Shot 1] One continuous shot" + (s.photo ? " starting from <Picture 1>. " : ". ") + (triggers ? triggers+". " : "") + scene,
-    "overall_soundscape: Natural ambient sound. " + (placed && speech.trim() ? "Dialogue as described in the shot." : voice),
+    !s.recording && "overall_soundscape: " + (s.background?.trim() || "Natural ambient sound") + ". " + (placed && speech.trim() ? "Dialogue as described in the shot." : voice),
     "non_diegetic_music: N/A"
   ].filter(Boolean).join("\n\n");
   const node = (class_type, inputs) => ({class_type, inputs});
@@ -286,6 +289,21 @@ export function graph(s,type) {
     chain[22] = scale(["21",0]);
     frames.last_frame = ["22",0];
   }
+  let latent = ["10",1];
+  if (s.recording) {
+    // Match the actual frame count. Append silence before trimming so even the
+    // tail of a short recording is encoded and locked, never filled by H3.
+    const duration = length / s.fps;
+    chain.recording = node("LoadAudio",{audio:s.recording.file});
+    chain.silence = node("EmptyAudio",{duration,sample_rate:32000,channels:2});
+    chain.padded = node("AudioConcat",{audio1:["recording",0],audio2:["silence",0],direction:"after"});
+    chain.fitted = node("TrimAudioDuration",{audio:["padded",0],start_index:0,duration});
+    chain.encoded = node("VAEEncodeAudio",{audio:["fitted",0],vae:["2",0]});
+    chain.lockMask = node("SolidMask",{value:0,width:Math.round(duration*40),height:2});
+    chain.lockedAudio = node("SetLatentNoiseMask",{samples:["encoded",0],mask:["lockMask",0]});
+    chain.joint = node("LTXVConcatAVLatent",{video_latent:latent,audio_latent:["lockedAudio",0]});
+    latent = ["joint",0];
+  }
   let conditioning = ["10",0];
   for (const [i,{file,time}] of [...(s.timedPhotos || [])].sort(byTime).entries()) {
     // Keep guide IDs separate from the variable-length numeric LoRA chain.
@@ -307,7 +325,7 @@ export function graph(s,type) {
     10: node("MiniMaxH3ImageToVideo",{clip:["3",0],vae:["1",0],...frames,prompt,width,height,length}),
     11: s.sigmas ? node("ManualSigmas",{sigmas:s.sigmas.join(", ")}) : node("BasicScheduler",{model,scheduler:s.scheduler,steps:s.steps,denoise:1}),
     12: node("BasicGuider",{model,conditioning}),
-    13: node("SamplerCustomAdvanced",{noise:["7",0],guider:["12",0],sampler:["6",0],sigmas:["11",0],latent_image:["10",1]}),
+    13: node("SamplerCustomAdvanced",{noise:["7",0],guider:["12",0],sampler:["6",0],sigmas:["11",0],latent_image:latent}),
     14: node("VAEDecodeAudio",{samples:["13",0],vae:["2",0]}),
     15: node("VAEDecode",{samples:["13",0],vae:["1",0]}),
     16: node("CreateVideo",{images:["15",0],audio:["14",0],fps:s.fps,bit_depth:"auto",color_space:"sRGB",chroma_subsampling:"auto",codec:"none"}),

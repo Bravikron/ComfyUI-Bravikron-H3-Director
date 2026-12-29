@@ -117,8 +117,17 @@ function director(t) {
   const read = name => JSON.parse(localStorage.getItem(key+name) || "null");
   const write = (name,value) => localStorage.setItem(key+name,JSON.stringify(value));
   const blankClip = () => ({clipName:"",photo:"",mode:"pika",format:"9:16",size:"medium",seconds:5,
-    lastPhoto:"",same:false,timedPhotos:[],action:"",speech:"",variations:1,expert:{},loras:[],seed:newSeed(),locked:false});
+    lastPhoto:"",same:false,timedPhotos:[],action:"",speech:"",background:"",recording:null,variations:1,expert:{},loras:[],seed:newSeed(),locked:false});
+  // Display names stay in this window. Only neutral names enter saved drafts and jobs.
+  const audioNames = new Map();
+  function neutralRecording(recording) {
+    if (!recording) return null;
+    const {file,duration} = recording;
+    const ext = file.match(/\.(wav|mp3|m4a|flac)$/i)?.[0].toLowerCase() || "";
+    return {file,name:"audio"+ext,duration};
+  }
   const draft = {gpu:16,...blankClip(),...read(".draft")};
+  draft.recording = neutralRecording(draft.recording);
   const save = () => write(".draft",draft);
   const ending = el(left,"details","","ending");
   el(ending,"summary",t.lastFrame);
@@ -257,11 +266,11 @@ function director(t) {
   group("size",["small","medium","large"]);
   group("seconds",[3,5,7]);
   const areas = {};
-  for (const name of ["action","speech"]) {
+  for (const name of ["action","speech","background"]) {
     const area = el(el(right,"label",t[name]),"textarea");
     area.placeholder = t[name+"Hint"];
     areas[name] = area;
-    area.rows = name === "action" ? 5 : 2;
+    area.rows = name === "action" ? 5 : name === "speech" ? 2 : 1;
     if (name === "action") {
       const insert = el(right,"button",t.insert,"insert");
       area.parentElement.before(insert);
@@ -276,8 +285,100 @@ function director(t) {
     area.value = draft[name] || "";
     area.oninput = () => { draft[name] = area.value; save(); resizeAction(); };
     draft[name] = area.value;
+    if (name === "speech") el(right,"div",t.lineHint,"hint");
   }
-  el(right,"div",t.lineHint,"hint");
+  const audioBox = el(right,"div","","recording");
+  areas.background.parentElement.before(audioBox);
+  const addAudio = el(audioBox,"button",t.addRecording);
+  addAudio.title = t.recordingTypes;
+  const audioPicker = el(audioBox,"input");
+  Object.assign(audioPicker,{type:"file",accept:".wav,.mp3,.m4a,.flac",hidden:true});
+  const audioPanel = el(audioBox,"div");
+  const trackRow = el(audioPanel,"div","","track");
+  const trackName = el(trackRow,"span");
+  const removeAudio = el(trackRow,"button",t.removeRecording);
+  const player = el(audioPanel,"audio");
+  player.controls = true;
+  player.preload = "metadata";
+  const audioNotice = el(audioPanel,"div","","hint");
+  audioNotice.setAttribute("role","status");
+  const audioError = el(audioBox,"small");
+  audioError.setAttribute("role","alert");
+  el(audioPanel,"div",t.recordingAction,"hint");
+  const backgroundNote = el(right,"div",t.recordingBackground,"hint");
+  const audioLabel = r => audioNames.get(r.file) || r.name;
+  const missingAudio = r => t.recordingMissing.replace("{file}",()=>audioLabel(r));
+  function recordingUrl(r) {
+    const parts = r.file.split("/");
+    const filename = parts.pop();
+    return api.apiURL("/view?"+new URLSearchParams({filename,subfolder:parts.join("/"),type:"input"}));
+  }
+  function syncRecording(s) {
+    const r = s.recording;
+    addAudio.hidden = !!r;
+    audioPanel.hidden = backgroundNote.hidden = !r;
+    areas.speech.placeholder = r ? t.recordingSpeech : t.speechHint;
+    areas.background.disabled = !!r;
+    if (player.dataset.file !== (r?.file || "")) {
+      audioError.textContent = "";
+      player.pause();
+      player.dataset.file = r?.file || "";
+      if (r) player.src = recordingUrl(r);
+      else { player.removeAttribute("src"); player.load(); }
+    }
+    if (!r) return;
+    trackName.textContent = audioLabel(r)+" · "+r.duration.toFixed(3)+t.unit;
+    const duration = s.length/s.fps;
+    const diff = r.duration-duration;
+    const messages = [];
+    if (diff > 0.0005) {
+      messages.push(t.recordingTrim.replace("{time}",duration.toFixed(3)));
+      const choices = s.gpu >= 24 ? [3,5,7,10,12,14] : [3,5,7];
+      const longer = choices.filter(seconds => settings({...draft,seconds,expert:{}}).length > s.length);
+      const option = longer.find(seconds => settings({...draft,seconds,expert:{}}).length/s.fps >= r.duration) ?? longer.at(-1);
+      if (option) messages.push(t.recordingLonger.replace("{time}",option));
+    } else if (diff < -0.0005) messages.push(t.recordingPad.replace("{time}",(-diff).toFixed(3)));
+    audioNotice.classList.toggle("trim",diff > 0.0005);
+    audioNotice.textContent = messages.join(" ");
+  }
+  player.onerror = () => {
+    if (draft.recording && player.error) audioError.textContent = missingAudio(draft.recording);
+  };
+  player.onloadedmetadata = () => { audioError.textContent = ""; };
+  addAudio.onclick = () => audioPicker.click();
+  removeAudio.onclick = () => { draft.recording = null; save(); render(); };
+  audioPicker.onchange = async () => {
+    const file = audioPicker.files[0];
+    audioPicker.value = "";
+    if (!file || busy) return;
+    busy = true;
+    update();
+    audioError.textContent = "";
+    const url = URL.createObjectURL(file);
+    try {
+      const ext = file.name.split(".").pop().toLowerCase();
+      if (!["wav","mp3","m4a","flac"].includes(ext)) throw new Error(t.recordingTypes);
+      const duration = await new Promise((resolve,reject) => {
+        const probe = new Audio();
+        probe.preload = "metadata";
+        probe.onloadedmetadata = () => resolve(probe.duration);
+        probe.onerror = () => reject(new Error(t.recordingTypes));
+        probe.src = url;
+      });
+      if (!(duration > 0 && Number.isFinite(duration))) throw new Error(t.recordingTypes);
+      const data = new FormData();
+      const subfolder = "audio/"+uuid();
+      data.append("image",file,"audio."+ext);
+      data.append("subfolder",subfolder);
+      data.append("type","input");
+      const result = await request("/upload/image",data);
+      const path = subfolder+"/"+result.name;
+      audioNames.set(path,file.name);
+      draft.recording = neutralRecording({file:path,duration});
+      save(); render();
+    } catch (e) { audioError.textContent = e.message; }
+    finally { URL.revokeObjectURL(url); busy = false; update(); }
+  };
   const more = el(right,"details");
   el(more,"summary",t.more);
   const end = el(ending,"div","","end");
@@ -579,10 +680,11 @@ function director(t) {
     // Earlier files used fixed dimensions and did not store the control names.
     const {steps,sampler,scheduler,sigmas,id,lastFrame,width,height,length,fps,crop,
       shift_video,shift_audio,groupId,variation,...values} = structuredClone(saved);
+    values.recording = neutralRecording(values.recording);
     const seconds = values.seconds ?? [3,5,7].reduce((a,b) =>
       Math.abs(length-b*24)<Math.abs(length-a*24) ? b : a);
     return {format:"9:16",size:"small",lastPhoto:lastFrame || "",same:false,timedPhotos:[],
-      gpu:16,variations:1,expert:{},locked:false,loras:[],speech:"",...values,seconds};
+      gpu:16,variations:1,expert:{},locked:false,loras:[],speech:"",background:"",recording:null,...values,seconds};
   }
   async function restore(saved) {
     const restored = original(saved);
@@ -594,6 +696,7 @@ function director(t) {
     clipName.value = draft.clipName || "";
     areas.action.value = draft.action;
     areas.speech.value = draft.speech;
+    areas.background.value = draft.background;
     seed.value = draft.seed;
     save();
     await load();
@@ -601,7 +704,7 @@ function director(t) {
     status.textContent = t.restored;
   }
   let job = read(".job"), busy = false, loaded = false, stopping = false;
-  const library = createLibrary({t,el,main,ui,read,write,request,fail:e=>fail(e),restore,submit,
+  const library = createLibrary({t,el,main,ui,read,write,request,fail:e=>fail(e),restore,continueClip,submit,
     remember:profile.remember,isBusy:() => !!job || busy || !loaded});
   const status = el(left,"footer");
   status.setAttribute("role","status");
@@ -639,6 +742,7 @@ function director(t) {
     clipName.value = draft.clipName || "";
     areas.action.value = draft.action;
     areas.speech.value = draft.speech;
+    areas.background.value = draft.background;
     seed.value = draft.seed;
     if (!job) {
       status.textContent = "";
@@ -672,6 +776,7 @@ function director(t) {
     modeHint.textContent = t.modeHints[draft.mode];
     const s = settings(draft);
     profile.sync(s);
+    syncRecording(s);
     for (const button of [photo,last]) button.style.aspectRatio = s.width+" / "+s.height;
     info.textContent = s.width+" × "+s.height+" · "+s.steps+t.steps+" · "+s.length+t.frames;
     padlock.hidden = !draft.locked;
@@ -700,6 +805,7 @@ function director(t) {
     stop.disabled = !job || (busy && !submitting) || stopping;
     refresh.disabled = busy;
     moments.inert = busy;
+    addAudio.disabled = removeAudio.disabled = busy;
     clearPhoto.disabled = photo.disabled = busy;
     last.disabled = same.disabled = busy || !draft.photo;
     clear.disabled = busy || !(draft.same || draft.lastPhoto);
@@ -776,21 +882,46 @@ function director(t) {
     lastImg.onerror = () => { if (lastImg.hasAttribute("src")) { lastImg.dataset.missing = "1"; showMissing(); } };
     lastImg.src = photoUrl(file);
   }
+  async function storePhoto(file) {
+    const ext = {"image/png":"png","image/jpeg":"jpg","image/webp":"webp"}[file.type];
+    if (!ext) throw new Error(t.badImage);
+    const bitmap = await createImageBitmap(file);
+    bitmap.close();
+    const data = new FormData();
+    data.append("image",file,uuid()+"."+ext);
+    data.append("subfolder","H3Director");
+    data.append("type","input");
+    return request("/upload/image",data);
+  }
+  async function continueClip(item) {
+    if (busy || job || !loaded || !item?.settings) return;
+    busy = true;
+    update();
+    error.textContent = "";
+    try {
+      const response = await api.fetchApi("/bravikron/h3-director/last-frame",{
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({file:item.file,revision:item.revision})
+      });
+      if (!response.ok) throw new Error(t.frameError);
+      const photo = await storePhoto(await response.blob());
+      let nextSeed = item.settings.seed;
+      if (!item.settings.locked) {
+        do { nextSeed = newSeed(); } while (nextSeed === item.settings.seed || nextSeed === draft.seed);
+      }
+      await restore({...item.settings,seed:nextSeed,photo:"H3Director/"+photo.name,
+        action:"",speech:"",recording:null,timedPhotos:[],lastFrame:"",lastPhoto:"",same:false});
+      status.textContent = t.continued;
+      areas.action.focus();
+    } finally { busy = false; update(); }
+  }
   async function upload(file,isLast=false,moment=null) {
     if (!file || busy || (isLast && !draft.photo)) return;
     busy = true;
     update();
     error.textContent = "";
     try {
-      const ext = {"image/png":"png","image/jpeg":"jpg","image/webp":"webp"}[file.type];
-      if (!ext) throw new Error(t.badImage);
-      const bitmap = await createImageBitmap(file);
-      bitmap.close();
-      const data = new FormData();
-      data.append("image",file,uuid()+"."+ext);
-      data.append("subfolder","H3Director");
-      data.append("type","input");
-      const result = await request("/upload/image",data);
+      const result = await storePhoto(file);
       if (moment) {
         const {entry} = moment;
         const list = draft.timedPhotos;
@@ -934,10 +1065,19 @@ function director(t) {
           moments.open = true;
           throw new Error(timing.error || t.invalid);
         }
-        if (s.timedPhotos.length) {
+        if (s.timedPhotos.length || s.recording) {
           busy = true;
           update();
           try {
+            if (s.recording) {
+              const res = await fetch(recordingUrl(s.recording),{cache:"no-store",headers:{Range:"bytes=0-0"}});
+              await res.body?.cancel();
+              if (!res.ok) {
+                const why = missingAudio(s.recording);
+                if (kind === "make") audioError.textContent = why;
+                throw new Error(why);
+              }
+            }
             await Promise.all(s.timedPhotos.map(async ({file,time},index) => {
               const image = kind === "make" ? cards.get(draft.timedPhotos[index]).image : new Image();
               if (kind !== "make") image.src = photoUrl(file);
@@ -1038,12 +1178,18 @@ function director(t) {
     update();
     if (!submitting) await cancelGroup();
   };
-  box.onclose = () => { clearTimeout(timer); library.close(); };
+  box.onclose = () => { player.pause(); clearTimeout(timer); library.close(); };
   render(); preview(); previewLast();
   save(); update();
   profile.detect();
-  return () => {
-    box.showModal();
+  return incoming => {
+    if (!box.open) box.showModal();
+    if (incoming?.trim() && incoming !== areas.action.value &&
+        (!areas.action.value.trim() || window.confirm(t.replaceAction))) {
+      areas.action.value = incoming;
+      areas.action.oninput();
+      areas.action.focus();
+    }
     library.refresh();
     requestAnimationFrame(resizeAction);
     if (!busy) { job = read(".job"); load(); if (job) library.begin(job); check(job); }
@@ -1056,15 +1202,23 @@ app.registerExtension({
   async beforeRegisterNodeDef(Node, data) {
     if (data.name !== type) return;
     const t = await labels;
+    function show(text) {
+      try {
+        open ??= director(t);
+        open(text);
+      } catch(e) { window.alert(t.storage+"\n"+e.message); }
+    }
+    const executed = Node.prototype.onExecuted;
+    Node.prototype.onExecuted = function(message,...args) {
+      const result = executed?.call(this,message,...args);
+      const text = message?.director_action?.[0];
+      if (typeof text === "string" && text.trim()) show(text);
+      return result;
+    };
     const previous = Node.prototype.onNodeCreated;
     Node.prototype.onNodeCreated = function(...args) {
       const result = previous?.apply(this,args);
-      this.addWidget("button",t.open,null,() => {
-        try {
-          open ??= director(t);
-          open();
-        } catch(e) { window.alert(t.storage+"\n"+e.message); }
-      },{serialize:false});
+      this.addWidget("button",t.open,null,() => show(),{serialize:false});
       return result;
     };
   }

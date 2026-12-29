@@ -25,8 +25,9 @@ class BravikronH3Director:
     def INPUT_TYPES(cls):
         return {
             "required": {},
-            "optional": {"video": ("VIDEO", {"forceInput": True})},
-            "hidden": {"prompt": "PROMPT", "extra_pnginfo": "EXTRA_PNGINFO"},
+            "optional": {"video": ("VIDEO", {"forceInput": True}),
+                         "prompt": ("STRING", {"forceInput": True})},
+            "hidden": {"workflow_prompt": "PROMPT", "extra_pnginfo": "EXTRA_PNGINFO"},
         }
 
     @classmethod
@@ -34,24 +35,26 @@ class BravikronH3Director:
         # A queued export has only hidden inputs. Never reuse a previous result.
         return float("nan")
 
-    def archive(self, video=None, prompt=None, extra_pnginfo=None):
+    def archive(self, video=None, prompt=None, extra_pnginfo=None, workflow_prompt=None):
         task = (extra_pnginfo or {}).get("h3_upscale")
         if video is None and task:
             return director_media.upscale(task)
-        # The visible launcher has no connections. Only the submitted graph has a
-        # video: from SaveVideo, already on disk, or unsaved for a named clip.
+        # Running the launcher only sends editable text to the submitting client.
         if video is None:
+            if isinstance(prompt, str) and prompt.strip():
+                return {"ui": {"director_action": [prompt]}, "result": ()}
             return ()
         settings = (extra_pnginfo or {}).get("h3_director")
         if not settings:
             raise ValueError(TEXT["noSettings"])
+        settings = director_media.public_settings(settings)
         job = str(UUID(settings["id"]))
         folder = Path(folder_paths.get_output_directory()) / "H3" / "Director"
-        record = {"version": 1, "settings": settings, "prompt": prompt}
+        record = {"version": 1, "settings": settings, "prompt": workflow_prompt}
         if settings.get("clipName"):
             # Named clips skip SaveVideo, which would add its counter to the name.
             from comfy.cli_args import args
-            metadata = None if args.disable_metadata else {**extra_pnginfo, "prompt": prompt}
+            metadata = None if args.disable_metadata else {**extra_pnginfo, "h3_director": settings, "prompt": workflow_prompt}
             clip = director_media.save_named(
                 video, job, director_media.clean_label(settings["clipName"]), record, metadata)
             # List the final file, so ComfyUI's own history can open it.

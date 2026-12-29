@@ -1,6 +1,6 @@
 import { api } from "../../scripts/api.js";
 
-export function createLibrary({t,el,main,ui,read,write,request,fail,restore,submit,isBusy,remember}) {
+export function createLibrary({t,el,main,ui,read,write,request,fail,restore,continueClip,submit,isBusy,remember}) {
   const isAI = item => item?.upscale?.method === "ai" || !!item?.upscale?.dit;
   const badge = item => t.hd + " · " + (isAI(item) ? (item.upscale.strength ?? 100)+"%" : t.quick);
   // "Name", or "Name 2" when the saved file has a number.
@@ -57,6 +57,11 @@ export function createLibrary({t,el,main,ui,read,write,request,fail,restore,subm
   const caption = el(panel,"div","","caption");
   const buttons = el(panel,"div","","tools");
   const use = el(buttons,"button",t.use);
+  const next = el(buttons,"button",t.continue);
+  next.title = t.continueHint;
+  next.onclick = async () => {
+    try { await continueClip(selected); } catch (e) { fail(e); }
+  };
   const quality = el(buttons,"button",t.sameQuality);
   const upscale = el(buttons,"button",t.upscale);
   const reason = el(panel,"div","","hint");
@@ -81,6 +86,7 @@ export function createLibrary({t,el,main,ui,read,write,request,fail,restore,subm
     remove.hidden = !s;
     remove.disabled = isBusy() || deleting;
     use.disabled = !s || isBusy();
+    next.disabled = !s || isBusy() || deleting;
     quality.hidden = !s || !["fast","pika"].includes(s.mode);
     quality.disabled = isBusy();
     const why = selected?.available === false ? (selected.upscale ? t.noOriginal : t.noSource) : "";

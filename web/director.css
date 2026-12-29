@@ -62,6 +62,13 @@ main>div:has(details[open]) {position:static}
 .moments ul {padding-left:17px; margin-bottom:0}
 .moments li+li {margin-top:6px}
 .timeNote:empty {display:none}
+.recording {margin-top:8px; overflow-wrap:anywhere}
+.recording button {padding:5px 10px; font-size:13px}
+.recording .track {display:flex; align-items:center; gap:8px; flex-wrap:wrap}
+.recording .track span {flex:1 1 160px; min-width:0; font-size:14px}
+.recording audio {display:block; width:100%; min-width:0; height:36px; margin-top:6px}
+.recording .trim {color:#ffd593}
+textarea:disabled {opacity:.55}
 .timeNote.invalid {color:#ffb1a3}
 .photoNote {display:block; margin-top:6px}
 @media(max-width:820px) {main>div:has(.moments) {width:min(100%,260px)}}

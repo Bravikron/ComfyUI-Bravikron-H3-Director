@@ -1,4 +1,6 @@
-# Bravikron H3 Director · 0.10.0 beta
+# Bravikron H3 Director · 0.11.0 beta
+
+Use **ComfyUI 0.48.2** (the version we tested) or a newer version with built-in MiniMax H3 support. Allow about **39 GB of free disk space** for the models, or **43 GB with SeedVR2**. Leave extra room for your clips.
 
 [![Orange robot holding a sign that says Bravikron H3 Director](web/cover.jpg)](https://bravikron.com/h3-director/)
 
@@ -14,21 +16,36 @@ Make a short video with sound in ComfyUI from a photo and a description, or from
 
 ## Your first video in 5 steps
 
-1. Put ComfyUI-Bravikron-H3-Director in ComfyUI/custom_nodes. Restart ComfyUI. Open Bravikron H3 Director from ComfyUI Templates, or double-click the canvas and search for the Bravikron H3 Director node. You can also drag example_workflows/Bravikron H3 Director.json onto the canvas. Click Open Director.
+1. Install Director in `ComfyUI/custom_nodes`. Choose one method.
+
+   - **ZIP** — Open [GitHub Releases](https://github.com/Bravikron/ComfyUI-Bravikron-H3-Director/releases), find the version you want and click **Assets → Source code (zip)**. Unzip it. Move the folder containing `__init__.py` into `custom_nodes`. If you see a folder inside another folder with the same name, use the inner one.
+   - **Git** — Open a terminal in `ComfyUI/custom_nodes` and run `git clone https://github.com/Bravikron/ComfyUI-Bravikron-H3-Director`.
+
+   Restart ComfyUI. Click **Templates** in the left sidebar and search for **Bravikron H3 Director**. Open the template and click **Open Director**. If the template is missing, drag `example_workflows/Bravikron H3 Director.json` from the installed folder onto the canvas.
 2. Open More → Models. Click Download all missing, review the files and click Confirm download. Wait for Ready to use.
 3. Click Photo (optional) and choose a photo.
 4. In Action, describe what happens.
 5. Click Make.
 
-### Install with Git
+### Five useful terms
 
-For step 1, open a terminal in `ComfyUI/custom_nodes` and run this command once.
+- A **node** is a box on the ComfyUI canvas that performs a task.
+- A **seed** is the number that sets the random starting point for a clip.
+- A **LoRA** is a small add-on model that can guide the look of a scene or character.
+- **Pika** is Director’s default mode and uses a LoRA to make a clip in six steps.
+- **ComfyUI Manager** is a tool for installing and updating custom nodes.
 
-```sh
-git clone https://github.com/Bravikron/ComfyUI-Bravikron-H3-Director
-```
+## Update
 
-Restart ComfyUI and continue with step 1 from the canvas.
+Stop ComfyUI before updating. Use the same method you used to install Director.
+
+**ZIP** — Download the new release and unzip it. Move the old Director folder out of `ComfyUI/custom_nodes` before putting the new one there. Keep only one copy in `custom_nodes`.
+
+**Git** — Open a terminal in the installed Director folder and run `git pull`.
+
+Your clips stay in `output/H3/Director`. Photos stay in `input/H3Director`, and models stay in your ComfyUI model folders. Presets stay in the same browser profile at the same ComfyUI address. Keep the browser’s site data.
+
+Start ComfyUI again. Open its page and press **Ctrl+F5**.
 
 ## What you need
 
@@ -47,7 +64,7 @@ Open ComfyUI on the same computer using `localhost` or `127.0.0.1` to download m
 
 ## Which mode should I choose?
 
-These are measured times on the RTX 5060 Ti 16 GB. The clips used different sizes and lengths.
+These are measured times on the RTX 5060 Ti 16 GB. The tests used different sizes and lengths, so you cannot compare all three times directly.
 
 | Mode | When to use it | Photo test | Time |
 | --- | --- | --- | --- |
@@ -79,11 +96,25 @@ A yellow tram rounds a corner and slows to a stop. The camera moves closer as th
 A man opens the door and looks at the camera. [line] He waves us inside.
 ```
 
-For the last example, enter `Come on in!` in **Dialogue (optional)**. Click **+ [line]** to place the dialogue at the cursor. Without `[line]`, the dialogue goes at the end.
+For the last example, enter `Come on in!` in **Dialogue (optional)**. Click **+ [line]** to place the dialogue at the cursor. Without `[line]`, the dialogue goes at the end. Leave **Dialogue (optional)** and **Background sound (optional)** empty for a quiet clip when you have no recording. Director asks for no speech. In our tests, the clips were nearly silent with no random talking.
 
 ## More ways to make a clip
 
+**Connected text.** Connect a text output to the node’s **prompt** input, then run the workflow. Director opens with the text in **Action**. If Action already has text, Director asks before replacing it. Edit the text and click **Make** when you are ready.
+
+**Background sound (optional).** Describe the sounds around the scene, such as rain on a window. Leave it empty to keep the usual ambient sound prompt.
+
+**Continue** starts a new clip from the last frame of a saved one. It does not extend or join the video. You may notice a short pause where the two clips meet. For a smoother start, describe movement that begins right away.
+
 Click New clip to clear the shot without changing your models, presets, clips or queue, then click Undo within 10 seconds to bring it back.
+
+### Your own audio
+
+Click **+ Audio (optional)** below Dialogue and choose a WAV, MP3, M4A or FLAC file. Listen to the preview and check the time. Director adds silence after a short recording. For a longer one, it shows how much will play. The original file stays unchanged.
+
+For speech, try `He speaks to the camera.` in **Action**. You can leave **Dialogue (optional)** blank or write the words you hear. The lips follow the recording, but the timing and pauses can be imperfect. Your recording replaces **Background sound (optional)**.
+
+Keep the uploaded copy in `input/audio` so **Use settings** can load it again. **Continue** clears the recording. Only use voices and music you have the right to use.
 
 ### Photo or text only
 
@@ -91,7 +122,7 @@ Click **Photo (optional)** to choose an image. The preview shows the center crop
 
 ### Last frame
 
-Start with a photo. Open **Last frame (optional)** and click **Add photo** to guide the ending, or **Same as first** to aim for the starting image again.
+Last frame only appears after you add a first photo. Timed photos alone do not enable it. Removing the first photo also clears the last frame. Open **Last frame (optional)** and click **Add photo** to guide the ending, or **Same as first** to aim for the starting image again.
 
 ### Timed photos
 
@@ -103,7 +134,7 @@ Start with a photo of a man facing the camera. At 4 s, add a close-up of him smi
 
 ### LoRA
 
-A LoRA is an extra model that can guide a style or character. In **More**, click **+ Add LoRA**, choose a file and start with strength 1. If it needs a **Trigger word**, enter it once and Director will add it to the description.
+In **More**, click **+ Add LoRA**, choose a file and start with strength 1. If it needs a **Trigger word**, enter it once and Director will add it to the description.
 
 ### Presets
 
@@ -130,6 +161,8 @@ To change the mix, select the AI clip and click **Adjust strength**. If **Reuse 
 
 Click a thumbnail to play it. **Use settings** brings back the shot, and **Open folder** shows the MP4 and JSON files in `output/H3/Director`. Keep your original images in `input/H3Director` so Director can load them again.
 
+The MP4 may contain your prompt, workflow, settings and file references, so before sharing run `ffmpeg -i clip.mp4 -map 0:v:0 -map "0:a:0?" -map_metadata -1 -c copy share.mp4` and share only `share.mp4`.
+
 ## Something went wrong
 
 | Problem | What to try |
@@ -142,7 +175,7 @@ Click a thumbnail to play it. **Use settings** brings back the shot, and **Open 
 
 ## What we tested
 
-The three photo tests are in the mode table. We also tested these tasks on the same card.
+We used the same card for these tests. The tasks, sizes and lengths vary, so the times are not directly comparable.
 
 | Task | Time |
 | --- | --- |
@@ -175,9 +208,21 @@ All three runs produced identical pictures. We used `--vram-headroom` to leave m
 
 In **More → Your GPU**, the 8 GB and 12 GB profiles offer the same sizes and lengths as 16 GB. Choosing a profile does not set a memory limit.
 
+With a 24 GB or 32 GB+ profile, open More and look for Extra options. Click XL again to return to Large. Click the selected 10 s, 12 s or 14 s again to return to 7 s.
+
 **Still untested by us** — Cards with 24 GB or more, XL, Expert and Full AI upscaling.
 
 ## Changelog
+
+### 0.11.0
+
+- Connect a text output to **prompt** to edit it in **Action** before making a video.
+- Use **Continue** to start a new, separate clip from the last frame of a saved one.
+- Describe the scene’s sounds in **Background sound (optional)**.
+- Add a WAV, MP3, M4A or FLAC recording with **+ Audio (optional)**. Preview it and check how it fits the clip.
+- Keep the seed on **Continue** only when the clip has **Lock** on. Skip the replacement question for identical text.
+- Follow the new **Update** instructions for ZIP and Git installations.
+- Click **XL** again to return to **Large**. Click the selected **10 s**, **12 s** or **14 s** again to return to **7 s**.
 
 ### 0.10.0
 

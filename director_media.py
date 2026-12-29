@@ -136,6 +136,17 @@ def source(name):
     return path
 
 
+def public_settings(settings):
+    """Keep the internal input reference for reuse, even for older recordings."""
+    recording = settings.get("recording")
+    if not isinstance(recording, dict):
+        return settings
+    file = recording.get("file", "")
+    ext = Path(file).suffix.lower()
+    name = "audio" + (ext if ext in {".wav", ".mp3", ".m4a", ".flac"} else "")
+    return {**settings, "recording": {"file": file, "name": name, "duration": recording.get("duration")}}
+
+
 def record(path):
     side = path.with_suffix(".json")
     try:
@@ -144,6 +155,7 @@ def record(path):
         data = json.loads(side.read_bytes())
         if (isinstance(data, dict) and data.get("file") == path.name
                 and isinstance(data.get("settings"), dict)):
+            data["settings"] = public_settings(data["settings"])
             return data
     except (OSError, ValueError, RecursionError):
         pass
@@ -225,6 +237,36 @@ def library():
 @routes.get(BASE + "/clips")
 async def clips(request):
     return web.json_response(await asyncio.to_thread(library), headers={"Cache-Control": "no-store"})
+
+
+def final_frame(name, revision):
+    import av
+    from io import BytesIO
+
+    path = source(name)
+    if (folder().resolve() != Path(folder_paths.get_output_directory()).resolve() / "H3" / "Director"
+            or str(path.stat().st_mtime_ns) != revision or not record(path)):
+        raise ValueError(TEXT["noSource"])
+    # Decode in presentation order, including delayed frames flushed at EOF.
+    last = None
+    with av.open(str(path), format="mp4") as container:
+        for frame in container.decode(video=0):
+            last = frame
+    if last is None or str(path.stat().st_mtime_ns) != revision:
+        raise ValueError(TEXT["noSource"])
+    buf = BytesIO()
+    last.to_image().save(buf, format="PNG")
+    return buf.getvalue()
+
+
+@routes.post(BASE + "/last-frame")
+async def last_frame(request):
+    try:
+        data = await request.json()
+        png = await asyncio.to_thread(final_frame, data["file"], data["revision"])
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        return web.Response(status=400, text=TEXT["frameError"])
+    return web.Response(body=png, content_type="image/png", headers={"Cache-Control": "no-store"})
 
 
 def delete_pair(name, revision):
