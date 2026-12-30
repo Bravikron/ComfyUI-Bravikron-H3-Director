@@ -1,4 +1,4 @@
-# Bravikron H3 Director · 0.11.0 beta
+# Bravikron H3 Director · 0.12.0 beta
 
 Use **ComfyUI 0.48.2** (the version we tested) or a newer version with built-in MiniMax H3 support. Allow about **39 GB of free disk space** for the models, or **43 GB with SeedVR2**. Leave extra room for your clips.
 
@@ -100,11 +100,17 @@ For the last example, enter `Come on in!` in **Dialogue (optional)**. Click **+ 
 
 ## More ways to make a clip
 
-**Connected text.** Connect a text output to the node’s **prompt** input, then run the workflow. Director opens with the text in **Action**. If Action already has text, Director asks before replacing it. Edit the text and click **Make** when you are ready.
+**Connected text.** Connect a text output to Director’s **prompt** input on the main graph. Open Director and click **Get text** beside **Action** when the ComfyUI queue is empty. Only the connected text chain runs. **Cancel** stops this request. ComfyUI may reuse cached text, so change the seed in the LLM node for a new variation.
+
+The usual **Run** still opens Director with the connected text. Both methods ask before replacing different text in **Action**. Edit it and click **Make** when you are ready to generate video.
 
 **Background sound (optional).** Describe the sounds around the scene, such as rain on a window. Leave it empty to keep the usual ambient sound prompt.
 
 **Continue** starts a new clip from the last frame of a saved one. It does not extend or join the video. You may notice a short pause where the two clips meet. For a smoother start, describe movement that begins right away.
+
+Select a continuation and choose **Join** to save the whole chain through that clip as a new MP4. To make a 1080p copy, select the joined video and choose Upscale → Quick. Keep each original and its JSON file together. All clips must have the same dimensions and frame rate. Older clips need a saved link to their predecessor. Join smooths color and audio transitions, but changes in motion or speech may still be noticeable.
+
+Shorten still pause is off by default. Turn it on next to Join to remove up to one second of still, silent footage per join. Director checks each side separately and aims to keep about 0.4 seconds of pause. The message below the player shows the total removed, excluding repeated first frames.
 
 Click New clip to clear the shot without changing your models, presets, clips or queue, then click Undo within 10 seconds to bring it back.
 
@@ -213,6 +219,10 @@ With a 24 GB or 32 GB+ profile, open More and look for Extra options. Click XL a
 **Still untested by us** — Cards with 24 GB or more, XL, Expert and Full AI upscaling.
 
 ## Changelog
+
+### 0.12.0
+
+- Join a Continue chain in Recent clips. The original files stay unchanged.
 
 ### 0.11.0
 

@@ -1,0 +1,305 @@
+"""Offline UI regression test. Run with Python, Playwright and local Chrome."""
+import base64
+import io
+import json
+from pathlib import Path
+from urllib.parse import urlsplit
+import wave
+
+from playwright.sync_api import sync_playwright
+
+WEB = Path(__file__).resolve().parents[1] / "web"
+labels = json.loads((WEB / "en.json").read_text(encoding="utf-8"))
+API = """
+window.uploads = [];
+export const api = {
+  apiURL: s => s, addEventListener() {},
+  async fetchApi(path, opts) {
+    if (path === "/queue") return Response.json({
+      queue_running:[[1,"active",{"18":{class_type:"BravikronH3Director"}},
+        {extra_pnginfo:{h3_director:{id:"active"}}}]],queue_pending:[]
+    });
+    if (path === "/upload/image") {
+      const file = opts.body.get("image");
+      const n = uploads.push(file.type);
+      if (window.hold) await new Promise(resolve => window.resume = resolve);
+      return Response.json({name:n + "." + file.name.split(".").pop()});
+    }
+    if (path.endsWith("/clips")) return Response.json({items:[],seed:{}});
+    if (path.endsWith("/downloads")) return Response.json({items:[],extension:false});
+    return Response.json([]);
+  }
+};
+"""
+
+
+def route(req):
+    name = urlsplit(req.request.url).path
+    if name == "/":
+        return req.fulfill(content_type="text/html", body="<body></body>")
+    if name == "/scripts/api.js":
+        return req.fulfill(content_type="text/javascript", body=API)
+    if name == "/scripts/app.js":
+        return req.fulfill(content_type="text/javascript",
+                           body="export const app={registerExtension(e){window.ext=e}}")
+    if name.startswith("/extensions/director/"):
+        return req.fulfill(path=WEB / Path(name).name)
+    if name == "/view":
+        return req.fulfill(body=wav.getvalue(), content_type="audio/wav")
+    req.abort()
+
+
+wav = io.BytesIO()
+with wave.open(wav, "wb") as stream:
+    stream.setparams((1, 2, 16000, 0, "NONE", "NONE"))
+    stream.writeframes(bytes(16000))
+
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(channel="chrome", headless=True)
+    page = browser.new_page()
+    page.set_default_timeout(4000)
+    page.on("pageerror", lambda e: print(e))
+    page.route("**/*", route)
+    page.goto("http://localhost/")
+    page.evaluate("""async wav => {
+      await import('/extensions/director/director.js');
+      class Node {}
+      const name = "BravikronH3Director";
+      await ext.beforeRegisterNodeDef(Node,{name});
+      const node = window.launcher = new Node();
+      node.addWidget = (_,label,value,show) => { window.showDirector = show; show(); };
+      const key = name+".v1./.draft";
+      localStorage.setItem(key,JSON.stringify({loras:["a","b"].map(trigger =>
+        ({trigger,file:"",enabled:true,strength:1}))}));
+      node.onNodeCreated();
+      window.draft = () => JSON.parse(localStorage.getItem(key));
+      window.ui = document.querySelector("dialog>div").shadowRoot;
+      const canvas = document.createElement("canvas");
+      const bytes = x => Uint8Array.from(atob(x), c => c.charCodeAt(0));
+      const image = bytes(canvas.toDataURL().split(",")[1]);
+      window.files = {p:new File([image],"p.png",{type:"image/png"}),
+        a:new File([bytes(wav)],"sound.wav",{type:"audio/wav"}),
+        bad:new File(["broken"],"x.wav",{type:"audio/wav"}),
+        x:new File(["{}"],"x.json",{type:"application/json"})};
+      window.leaks = 0;
+      document.addEventListener("drop",e => {if(e.dataTransfer.types.includes("Files")) leaks++},true);
+      window.drag = (selector,names,event="drop") => {
+        const dataTransfer = new DataTransfer();
+        for (const n of names) dataTransfer.items.add(files[n]);
+        return !ui.querySelector(selector).dispatchEvent(new DragEvent(event,
+          {dataTransfer,bubbles:true,composed:true,cancelable:true}));
+      };
+    }""", base64.b64encode(wav.getvalue()).decode())
+    wait = page.wait_for_function
+    run = page.evaluate
+    wait("!ui.querySelector('main .photo').disabled")
+    assert run("ui.querySelector('.textTools').hidden")
+    run("""async () => {
+      const {app} = await import('/scripts/app.js');
+      const {api} = await import('/scripts/api.js');
+      const original = api.fetchApi;
+      window.restoreApi = () => { api.fetchApi = original; };
+      launcher.id = 40;
+      launcher.inputs = [{name:'prompt',link:0}];
+      app.rootGraph = launcher.graph = {};
+      app.graphToPrompt = async () => mode==='preparing' ? new Promise(()=>{}) : ({output:{
+        40:{class_type:'BravikronH3Director',inputs:{prompt:['2',0],video:['3',0]}},
+        1:{class_type:'Text',inputs:{value:'hello'}},
+        2:{class_type:'LLM',inputs:{text:['1',0],seed:123}},
+        3:{class_type:'Video',inputs:{}},
+        4:{class_type:'Save',inputs:{video:['3',0]}}
+      }});
+      window.posts = [];
+      window.questions = [];
+      window.confirm = q => { questions.push(q); return window.accept; };
+      window.answer = 'First';
+      window.mode = 'ok';
+      api.fetchApi = async (path,opts) => {
+        const id = posts.at(-1)?.prompt_id;
+        if (path === '/queue' && mode==='offline') throw new Error('Connection lost');
+        if (window.failures?.[0] === path) {
+          failures.shift();
+          window.elapsed += mode==='timeouts' ? 15000 : 70000;
+          throw new DOMException('Request timed out','TimeoutError');
+        }
+        if (mode==='stalled' && path==='/history/'+id) {
+          window.pendingRead = opts.signal;
+          return new Promise((_,reject) => opts.signal.addEventListener('abort',
+            () => reject(opts.signal.reason),{once:true}));
+        }
+        if (path === '/queue') return Response.json({
+          queue_running:window.running ? [[0,id]] : [],
+          queue_pending:mode==='busy' ? [[1,'other']] : []
+        });
+        if (path === '/prompt') {
+          const body = JSON.parse(opts.body);
+          posts.push(body);
+          const history = '/history/'+body.prompt_id;
+          if (mode==='timeouts') window.failures = ['/queue','/queue'];
+          if (mode==='recover') window.failures = ['/queue',history];
+          if (mode==='outage') window.failures = [history,history];
+          window.running = mode==='wait';
+          return Response.json({prompt_id:body.prompt_id});
+        }
+        if (path === '/api/jobs/'+id+'/cancel') {
+          window.cancelled = id;
+          window.running = false;
+          return Response.json({cancelled:true});
+        }
+        if (path === '/history/'+id) {
+          if (mode==='restart') return Response.json({});
+          if (mode==='error') return Response.json({[id]:{status:{messages:[
+            ['execution_error',{exception_message:'Missing model'}]]}}});
+          const output = {director_action:[answer],director_text_request:[id]};
+          launcher.onExecuted(output);
+          return Response.json({[id]:{outputs:{40:output}}});
+        }
+        return original(path,opts);
+      };
+      showDirector();
+      window.getButton = ui.querySelector('.textTools button');
+      window.note = ui.querySelector('.textTools small');
+    }""")
+    wait("!getButton.disabled && !getButton.parentElement.hidden")
+    run("getButton.click()")
+    wait("draft().action==='First'")
+    body = run("posts[0]")
+    assert body["partial_execution_targets"] == ["40"]
+    assert set(body["prompt"]) == {"1", "2", "40"}
+    assert body["prompt"]["40"]["inputs"] == {"prompt":["2",0]}
+    assert body["prompt"]["2"]["inputs"]["seed"] == 123
+    assert body["extra_data"]["extra_pnginfo"]["director_text_request"] == body["prompt_id"]
+    assert run("questions.length===0 && document.querySelector('dialog').open")
+    run("window.accept=false; answer='Second'; getButton.click()")
+    wait("!getButton.disabled")
+    assert run("questions") == [labels["replaceAction"]]
+    assert run("draft().action") == "First"
+    run("accept=true; getButton.click()")
+    wait("draft().action==='Second'")
+    run("getButton.click()")
+    wait("!getButton.disabled")
+    assert run("questions.length===2 && posts.length===4")
+    for mode, message in [("busy", labels["textBusy"]), ("offline", "Connection lost"),
+                          ("error", "Missing model"),
+                          ("restart", labels["textLost"]), ("ok", labels["textEmpty"])]:
+        run(f"mode='{mode}'; answer=''; getButton.click()")
+        wait("!getButton.disabled")
+        assert run("note.textContent") == message
+        assert run("draft().action") == "Second"
+    run("mode='preparing'; getButton.click(); getButton.nextElementSibling.click()")
+    wait("!getButton.disabled")
+    assert run("posts.length===7")
+    run("mode='wait'; getButton.click(); getButton.click()")
+    wait("window.running")
+    assert run("getButton.disabled && posts.length===8")
+    assert run("getButton.textContent") == labels["gettingText"]
+    run("getButton.nextElementSibling.click()")
+    wait("window.cancelled===posts.at(-1).prompt_id && !getButton.disabled")
+    run("launcher.onExecuted({director_action:['late'],director_text_request:[cancelled]})")
+    assert run("draft().action") == "Second"
+    # Two consecutive request timeouts must not resubmit the prompt.
+    run("""() => {
+      window.elapsed = 0;
+      const now = performance.now.bind(performance);
+      performance.now = () => now() + elapsed;
+      mode='timeouts'; answer='After timeouts'; getButton.click();
+    }""")
+    wait("!getButton.disabled")
+    assert run("failures.length===0 && posts.length===9 && !note.textContent")
+    assert run("draft().action") == "After timeouts"
+    # Simulate two 70s outages separated by a successful queue read.
+    run("mode='recover'; answer='Recovered'; getButton.click()")
+    wait("!getButton.disabled")
+    assert run("failures.length===0 && posts.length===10 && !note.textContent")
+    assert run("draft().action") == "Recovered"
+    run("mode='outage'; getButton.click()")
+    wait("!getButton.disabled")
+    assert run("failures.length===0 && posts.length===11")
+    assert run("note.textContent") == labels["textLost"]
+    run("delete performance.now; mode='stalled'; getButton.click()")
+    wait("!!window.pendingRead")
+    run("getButton.nextElementSibling.click()")
+    wait("pendingRead.aborted && !getButton.disabled && cancelled===posts.at(-1).prompt_id")
+    assert run("draft().action==='Recovered' && !note.textContent")
+    run("restoreApi(); launcher.inputs=[]; launcher.onExecuted({director_action:['Run']})")
+    wait("draft().action==='Run' && getButton.parentElement.hidden")
+    print("Get text scope, replacement, cache, queue, errors, cancel and external Run OK")
+    assert run("!ui.querySelector('.moments').open")
+    assert run("drag('.moments summary',['p'],'dragover') && ui.querySelector('.moments.fileHover') !== null")
+    assert run("drag('.moments summary',['p','p'])")
+    wait("draft().timedPhotos.length===2 && !ui.querySelector('.moments').inert")
+    assert run("!ui.querySelector('.fileHover')")
+    time = run("draft().timedPhotos[0].time")
+    run("drag('.moment img',['p'])")
+    wait("draft().timedPhotos[0].file.endsWith('3.png')")
+    assert run("draft().timedPhotos[0].time") == time
+    run("drag('.moments',['p','p'])")
+    wait("draft().timedPhotos.length===3")
+    assert page.locator(".moments .dropError").text_content() == labels["momentLimit"]
+    run("drag('.moment img',['x'])")
+    assert page.locator(".moments .dropError").text_content() == labels["badImage"]
+    assert run("drag('header',['x']) && leaks===0 && uploads.length===4")
+    run("drag('.recording button',['p'])")
+    assert page.locator(".recording small").text_content() == labels["recordingTypes"]
+    run("drag('.recording button',['a'])")
+    wait("draft().recording?.file.endsWith('5.wav')")
+    run("drag('.recording audio',['bad'])")
+    wait("ui.querySelector('.recording small').textContent.length > 0")
+    assert run("draft().recording.file.endsWith('5.wav')")
+    run("drag('.track span',['a'])")
+    wait("draft().recording.file.endsWith('6.wav')")
+    run("window.hold=true; drag('main .photo',['p'])")
+    wait("!!window.resume")
+    run("drag('.moment img',['p']); drag('.recording audio',['a']); resume()")
+    wait("draft().photo.endsWith('7.png')")
+    assert run("uploads.length===7 && !leaks")
+    run("""() => {
+      const dt = new DataTransfer();
+      const send = (target,type) => target.dispatchEvent(new DragEvent(type,
+        {dataTransfer:dt,bubbles:true,composed:true,cancelable:true}));
+      send(ui.querySelector('.handle'),'dragstart');
+      send(ui.querySelectorAll('.adapter')[1],'drop');
+    }""")
+    assert run("draft().loras[0].trigger") == "b"
+    run("window.hold=false; ui.querySelector('.ending').open=true; drag('.last',['p'])")
+    wait("draft().lastPhoto.endsWith('8.png')")
+    run("ui.querySelector('.moment button:not(.photo)').click()")
+    assert run("draft().timedPhotos.length===2")
+    for selector in ("main .photo", ".last", ".moment .photo", ".moments > button", ".recording button"):
+        if selector.startswith(".recording"):
+            run("ui.querySelector('.track button').click()")
+        with page.expect_file_chooser() as picker:
+            page.locator(selector).first.evaluate("button => button.click()")
+        if selector.startswith(".recording"):
+            picker.value.set_files({"name":"voice.wav","mimeType":"audio/wav","buffer":wav.getvalue()})
+            wait("draft().recording?.file.endsWith('9.wav')")
+        else:
+            picker.value.set_files([])
+    # Reopen with a running ComfyUI job and prepare the next shot.
+    run("""() => {
+      ui.querySelector('.track button').click();
+      document.querySelector('dialog').close();
+      localStorage.setItem("BravikronH3Director.v1./.job", JSON.stringify("active"));
+      showDirector();
+    }""")
+    wait("ui.querySelector('footer').textContent === " + json.dumps(labels["running"]))
+    run("drag('main .photo',['p'])")
+    wait("draft().photo.endsWith('10.png')")
+    run("drag('.last',['p'])")
+    wait("draft().lastPhoto.endsWith('11.png')")
+    run("drag('.moments summary',['p'])")
+    wait("draft().timedPhotos.some(p=>p.file.endsWith('12.png'))")
+    run("drag('.recording button',['a'])")
+    wait("draft().recording?.file.endsWith('13.wav')")
+    run("window.resume=null; window.hold=true; drag('.last',['p'])")
+    wait("!!window.resume")
+    before = run("draft()")
+    for selector, kind in [("main .photo","p"), (".last","p"), (".moment img","p"), (".recording audio","a")]:
+        assert run(f"drag('{selector}',['{kind}'],'dragover') && !ui.querySelector('.fileHover')")
+        assert run(f"drag('{selector}',['{kind}'])")
+    run("resume()")
+    wait("draft().lastPhoto.endsWith('14.png')")
+    assert run("draft()") == {**before, "lastPhoto":"H3Director/14.png"}
+    assert run("uploads.length===14 && !leaks")
+    browser.close()
+    print("Director file drops, validation, busy guard, row order and pickers OK")

@@ -61,6 +61,8 @@ main>div:has(details[open]) {position:static}
 .moment input {width:80px; padding:6px}
 .moments ul {padding-left:17px; margin-bottom:0}
 .moments li+li {margin-top:6px}
+.dropError {display:block; margin-top:5px}
+.fileHover {outline:3px solid #8ee4ce!important; outline-offset:2px; box-shadow:inset 0 0 0 100vmax #36e9c32b}
 .timeNote:empty {display:none}
 .recording {margin-top:8px; overflow-wrap:anywhere}
 .recording button {padding:5px 10px; font-size:13px}
@@ -108,14 +110,20 @@ main>div footer,main>div .previous {background:none; padding:6px 0; text-align:c
 .libraryTitle b {margin-right:auto}
 .delete {color:#ffb1a3; background:transparent}
 .delete:enabled:hover {border-color:#ffb1a3}
-.viewer .hint {overflow-wrap:anywhere}
+.viewer .hint {overflow-wrap:anywhere; white-space:pre-line}
 main .meter {margin-top:6px; font-size:13px}
 main progress {display:block}
 
 .caption {font-size:13px; color:#bec9da; margin:5px 0; overflow-wrap:anywhere}
 .tools,.libraryTitle {display:flex; align-items:center; gap:7px; flex-wrap:wrap}
+.joinTools,.joinTools label {display:flex; align-items:center; gap:6px; margin:0; font-size:13px}
+.joinTools label,.joinTools input {cursor:pointer}
 .tools button,.libraryTitle button,.insert {padding:7px 12px; font-size:14px}
 .insert {float:right; margin-top:9px; color:#8ee4ce; padding:4px 10px}
+.textTools {display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding-top:9px}
+.textTools button {font-size:14px; padding:4px 10px; color:#8ee4ce}
+.textTools .hint {flex:1 1 160px; margin:0}
+.textTools small {flex-basis:100%}
 .meter {margin-top:16px; font-variant-numeric:tabular-nums; color:#dafff7}
 progress {accent-color:#8ee4ce; width:100%; height:13px}
 .library {border-top:1px solid #343946; padding:8px 24px}

@@ -1,6 +1,7 @@
 import { createDownloads } from "./downloads.js";
 import { sizes, modes, settings, profileControls, graph, cleanClipName, byTime, nextMoment, checkMoments } from "./profiles.js";
 import { createLibrary } from "./library.js";
+import { getText, cancelText } from "./get_text.js";
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 
@@ -27,7 +28,12 @@ async function request(path, body) {
   }
   const response = await api.fetchApi(path, options);
   const raw = await response.text();
-  if (!response.ok) throw Object.assign(new Error(response.status + " " + raw), {http:response.status});
+  if (!response.ok) {
+    let message = response.status + " " + raw;
+    if (path === "/bravikron/h3-director/join" && response.headers.get("content-type")?.includes("application/json"))
+      message = JSON.parse(raw).error || message;
+    throw Object.assign(new Error(message), {http:response.status});
+  }
   return raw ? JSON.parse(raw) : null;
 }
 
@@ -45,6 +51,35 @@ function director(t) {
   const root = document.createElement("div");
   box.append(root);
   const ui = root.attachShadow({mode:"open"});
+  const dropTargets = new WeakMap();
+  let highlighted;
+  function highlight(target) {
+    if (highlighted === target) return;
+    highlighted?.classList.remove("fileHover");
+    highlighted = target;
+    target?.classList.add("fileHover");
+  }
+  function fileDrag(event) {
+    const data = event.dataTransfer;
+    if (!box.open || !data?.types.includes("Files")) return;
+    const path = event.composedPath();
+    if (!path.includes(box)) return;
+    // Intercept files before ComfyUI's workflow importer. Leave row drags alone.
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const target = busy ? null : path.find(node => dropTargets.has(node) && !node.disabled);
+    if (event.type === "drop" || event.type === "dragleave") {
+      highlight(null);
+      if (event.type === "drop" && target && data.files.length)
+        dropTargets.get(target)(Array.from(data.files));
+    } else {
+      data.dropEffect = target ? "copy" : "none";
+      highlight(target);
+    }
+  }
+  for (const name of ["dragenter","dragover","dragleave","drop"])
+    window.addEventListener(name,fileDrag,true);
+  box.addEventListener("close",() => highlight(null));
   const css = document.createElement("link");
   css.rel = "stylesheet";
   css.href = new URL("./director.css", import.meta.url).href;
@@ -96,6 +131,8 @@ function director(t) {
   const main = el(ui,"main");
   const left = el(main,"div");
   const photo = el(left,"button",t.photo,"photo");
+  const firstError = el(left,"small","","dropError");
+  firstError.setAttribute("role","alert");
   photo.title = t.photo;
   const img = el(photo,"img");
   img.alt = t.crop;
@@ -109,6 +146,7 @@ function director(t) {
   const clearPhoto = el(left,"button",t.clearPhoto,"clearPhoto");
   clearPhoto.onclick = () => {
     draft.photo = draft.lastPhoto = "";
+    draft.continuedFrom = null;
     draft.same = false;
     save(); preview(); previewLast(); render(); update();
   };
@@ -116,7 +154,7 @@ function director(t) {
   const key = type + ".v1." + location.pathname;
   const read = name => JSON.parse(localStorage.getItem(key+name) || "null");
   const write = (name,value) => localStorage.setItem(key+name,JSON.stringify(value));
-  const blankClip = () => ({clipName:"",photo:"",mode:"pika",format:"9:16",size:"medium",seconds:5,
+  const blankClip = () => ({clipName:"",photo:"",continuedFrom:null,mode:"pika",format:"9:16",size:"medium",seconds:5,
     lastPhoto:"",same:false,timedPhotos:[],action:"",speech:"",background:"",recording:null,variations:1,expert:{},loras:[],seed:newSeed(),locked:false});
   // Display names stay in this window. Only neutral names enter saved drafts and jobs.
   const audioNames = new Map();
@@ -133,6 +171,10 @@ function director(t) {
   el(ending,"summary",t.lastFrame);
   const moments = el(left,"details","","moments");
   const momentTitle = el(moments,"summary",t.moments);
+  el(moments,"div",t.dropMoments,"hint");
+  const momentError = el(moments,"small","","dropError");
+  momentError.setAttribute("role","alert");
+  dropTargets.set(moments, files => uploadMoments(files));
   const momentList = el(moments,"div");
   const momentPicker = picker.cloneNode();
   moments.append(momentPicker);
@@ -151,7 +193,7 @@ function director(t) {
   }
   addMoment.onclick = () => chooseMoment(null);
   momentPicker.onchange = () => {
-    upload(momentPicker.files[0],false,{entry:replacing});
+    uploadMoments(Array.from(momentPicker.files),replacing);
     replacing = null;
     momentPicker.value = "";
   };
@@ -183,6 +225,7 @@ function director(t) {
     replace.title = t.momentReplace;
     replace.setAttribute("aria-label",t.momentReplace);
     replace.onclick = () => chooseMoment(entry);
+    dropTargets.set(replace, files => uploadMoments(files,entry));
     const image = el(replace,"img");
     image.alt = t.crop;
     image.hidden = true;
@@ -203,6 +246,7 @@ function director(t) {
     time.onblur = () => syncMoments(settings(draft));
     time.onkeydown = e => { if (e.key === "Enter") time.blur(); };
     el(controls,"button",t.momentRemove).onclick = () => {
+      momentError.textContent = "";
       draft.timedPhotos = draft.timedPhotos.filter(p => p !== entry);
       save(); render();
     };
@@ -287,6 +331,54 @@ function director(t) {
     draft[name] = area.value;
     if (name === "speech") el(right,"div",t.lineHint,"hint");
   }
+  let launcher, textTask;
+  const textTools = el(right,"div","","textTools");
+  areas.action.parentElement.before(textTools);
+  const get = el(textTools,"button",t.getText);
+  const cancel = el(textTools,"button",t.cancel);
+  el(textTools,"span",t.textSeed,"hint");
+  const textNote = el(textTools,"small");
+  textNote.setAttribute("role","status");
+  function applyText(incoming) {
+    if (incoming?.trim() && incoming !== areas.action.value &&
+        (!areas.action.value.trim() || window.confirm(t.replaceAction))) {
+      areas.action.value = incoming;
+      areas.action.oninput();
+      areas.action.focus();
+    }
+  }
+  function syncText() {
+    const linked = launcher?.inputs?.some(input => input.name === "prompt" && input.link != null);
+    textTools.hidden = !linked && !textTask;
+    get.disabled = !!textTask || !!job || busy || !loaded;
+    get.textContent = textTask ? t.gettingText : t.getText;
+    cancel.hidden = !textTask;
+    cancel.disabled = !!textTask?.cancelled;
+  }
+  async function stopText() {
+    const task = textTask;
+    if (!task || task.cancelled) return;
+    const pending = cancelText(task);
+    syncText();
+    try { await pending; }
+    catch (e) { textNote.textContent = e.message.slice(0,200); }
+  }
+  cancel.onclick = stopText;
+  get.onclick = async () => {
+    if (textTask || get.disabled || textTools.hidden) return;
+    const task = textTask = {id:uuid()};
+    textNote.textContent = "";
+    update();
+    try {
+      const text = await getText(task,launcher,type,t);
+      if (!task.cancelled && box.open) applyText(text);
+    } catch (e) {
+      if (!task.cancelled) textNote.textContent = (e.message || t.textLost).trim().slice(0,200);
+    } finally {
+      textTask = null;
+      update();
+    }
+  };
   const audioBox = el(right,"div","","recording");
   areas.background.parentElement.before(audioBox);
   const addAudio = el(audioBox,"button",t.addRecording);
@@ -294,6 +386,9 @@ function director(t) {
   const audioPicker = el(audioBox,"input");
   Object.assign(audioPicker,{type:"file",accept:".wav,.mp3,.m4a,.flac",hidden:true});
   const audioPanel = el(audioBox,"div");
+  el(audioBox,"div",t.dropRecording,"hint");
+  dropTargets.set(addAudio, files => uploadAudio(files[0]));
+  dropTargets.set(audioPanel, files => uploadAudio(files[0]));
   const trackRow = el(audioPanel,"div","","track");
   const trackName = el(trackRow,"span");
   const removeAudio = el(trackRow,"button",t.removeRecording);
@@ -347,9 +442,12 @@ function director(t) {
   player.onloadedmetadata = () => { audioError.textContent = ""; };
   addAudio.onclick = () => audioPicker.click();
   removeAudio.onclick = () => { draft.recording = null; save(); render(); };
-  audioPicker.onchange = async () => {
+  audioPicker.onchange = () => {
     const file = audioPicker.files[0];
     audioPicker.value = "";
+    return uploadAudio(file);
+  };
+  async function uploadAudio(file) {
     if (!file || busy) return;
     busy = true;
     update();
@@ -378,12 +476,14 @@ function director(t) {
       save(); render();
     } catch (e) { audioError.textContent = e.message; }
     finally { URL.revokeObjectURL(url); busy = false; update(); }
-  };
+  }
   const more = el(right,"details");
   el(more,"summary",t.more);
   const end = el(ending,"div","","end");
   ending.open = !!(draft.lastPhoto || draft.same);
   const last = el(end,"button",t.last,"photo last");
+  const lastError = el(ending,"small","","dropError");
+  lastError.setAttribute("role","alert");
   last.setAttribute("aria-label",t.last);
   const lastImg = el(last,"img");
   lastImg.alt = t.crop;
@@ -687,6 +787,7 @@ function director(t) {
       gpu:16,variations:1,expert:{},locked:false,loras:[],speech:"",background:"",recording:null,...values,seconds};
   }
   async function restore(saved) {
+    firstError.textContent = lastError.textContent = momentError.textContent = "";
     const restored = original(saved);
     if (!modes[restored.mode] || !sizes[restored.format]) throw new Error(t.invalid);
     for (const key of Object.keys(draft)) delete draft[key];
@@ -705,7 +806,8 @@ function director(t) {
   }
   let job = read(".job"), busy = false, loaded = false, stopping = false;
   const library = createLibrary({t,el,main,ui,read,write,request,fail:e=>fail(e),restore,continueClip,submit,
-    remember:profile.remember,isBusy:() => !!job || busy || !loaded});
+    clearError:() => { error.textContent = ""; },
+    remember:profile.remember,isBusy:() => !!job || !!textTask || busy || !loaded});
   const status = el(left,"footer");
   status.setAttribute("role","status");
   const lastSeed = el(left,"div","","previous");
@@ -736,6 +838,7 @@ function director(t) {
     notice.hidden = true;
   }
   function applyClip(clip) {
+    firstError.textContent = lastError.textContent = momentError.textContent = "";
     Object.assign(draft,clip);
     moments.open = !!draft.timedPhotos.length;
     ending.open = !!(draft.lastPhoto || draft.same);
@@ -798,9 +901,10 @@ function director(t) {
     downloads.paint();
   }
   function update() {
+    syncText();
     library.update();
-    fresh.disabled = undo.disabled = busy || !loaded;
-    make.disabled = busy || !!job || !loaded;
+    fresh.disabled = undo.disabled = busy || !!textTask || !loaded;
+    make.disabled = busy || !!job || !!textTask || !loaded;
     stop.hidden = !job;
     stop.disabled = !job || (busy && !submitting) || stopping;
     refresh.disabled = busy;
@@ -882,10 +986,11 @@ function director(t) {
     lastImg.onerror = () => { if (lastImg.hasAttribute("src")) { lastImg.dataset.missing = "1"; showMissing(); } };
     lastImg.src = photoUrl(file);
   }
+  const photoExt = file => ({"image/png":"png","image/jpeg":"jpg","image/webp":"webp"})[file.type];
   async function storePhoto(file) {
-    const ext = {"image/png":"png","image/jpeg":"jpg","image/webp":"webp"}[file.type];
+    const ext = photoExt(file);
     if (!ext) throw new Error(t.badImage);
-    const bitmap = await createImageBitmap(file);
+    const bitmap = await createImageBitmap(file).catch(() => { throw new Error(t.badImage); });
     bitmap.close();
     const data = new FormData();
     data.append("image",file,uuid()+"."+ext);
@@ -910,44 +1015,73 @@ function director(t) {
         do { nextSeed = newSeed(); } while (nextSeed === item.settings.seed || nextSeed === draft.seed);
       }
       await restore({...item.settings,seed:nextSeed,photo:"H3Director/"+photo.name,
+        continuedFrom:{file:item.file,revision:item.revision,id:item.settings.id},
         action:"",speech:"",recording:null,timedPhotos:[],lastFrame:"",lastPhoto:"",same:false});
       status.textContent = t.continued;
       areas.action.focus();
     } finally { busy = false; update(); }
   }
-  async function upload(file,isLast=false,moment=null) {
-    if (!file || busy || (isLast && !draft.photo)) return;
+  async function uploadMoments(files,entry=null) {
+    if (!files.length || busy) return;
+    moments.open = true;
+    momentError.textContent = "";
+    const messages = new Set();
     busy = true;
     update();
     error.textContent = "";
     try {
-      const result = await storePhoto(file);
-      if (moment) {
-        const {entry} = moment;
-        const list = draft.timedPhotos;
+      const list = draft.timedPhotos;
+      for (const file of files) {
+        if (!photoExt(file)) { messages.add(t.badImage); continue; }
+        if (!entry && list.length >= 3) { messages.add(t.momentLimit); break; }
+        let result;
+        try { result = await storePhoto(file); }
+        catch (e) {
+          if (e.message !== t.badImage) throw e;
+          messages.add(t.badImage);
+          continue;
+        }
         const next = {file:"H3Director/"+result.name,time:entry ? entry.time : nextMoment(settings(draft))};
         if (entry && list.includes(entry)) list.splice(list.indexOf(entry),1,next);
-        else if (!entry && list.length < 3) list.push(next);
+        else if (!entry) list.push(next);
+        entry = null;
         list.sort(byTime);
-      } else if (isLast) {
+        save(); render();
+      }
+      momentError.textContent = [...messages].join("\n");
+    } catch (e) { fail(e); }
+    finally { busy = false; update(); }
+  }
+  async function upload(file,isLast=false) {
+    if (!file || busy || (isLast && !draft.photo)) return;
+    busy = true;
+    update();
+    error.textContent = "";
+    const note = isLast ? lastError : firstError;
+    note.textContent = "";
+    try {
+      const result = await storePhoto(file);
+      if (isLast) {
         draft.lastPhoto = "H3Director/"+result.name;
         draft.same = false;
       } else {
         draft.photo = "H3Director/"+result.name;
+        draft.continuedFrom = null;
         preview();
       }
       save(); render(); previewLast();
-    } catch(e) { fail(e); }
+    } catch(e) {
+      if (e.message === t.badImage) note.textContent = t.badImage;
+      else fail(e);
+    }
     finally { busy = false; update(); }
   }
   last.onclick = () => lastPicker.click();
   lastPicker.onchange = () => { upload(lastPicker.files[0],true); lastPicker.value = ""; };
-  last.ondragover = e => e.preventDefault();
-  last.ondrop = e => { e.preventDefault(); e.stopPropagation(); upload(e.dataTransfer.files[0],true); };
+  dropTargets.set(last, files => upload(files[0],true));
   photo.onclick = () => picker.click();
   picker.onchange = () => { upload(picker.files[0]); picker.value = ""; };
-  photo.ondragover = e => e.preventDefault();
-  photo.ondrop = e => { e.preventDefault(); e.stopPropagation(); upload(e.dataTransfer.files[0]); };
+  dropTargets.set(photo, files => upload(files[0]));
 
   function owned(item,id) {
     return item[1] === id && item[2]?.["18"]?.class_type === type &&
@@ -1031,7 +1165,7 @@ function director(t) {
   }
   make.onclick = () => submit("make");
   async function submit(kind,item) {
-    if (busy || job || !loaded) return;
+    if (busy || job || textTask || !loaded) return;
     loraError.textContent = "";
     error.textContent = "";
     try {
@@ -1178,18 +1312,15 @@ function director(t) {
     update();
     if (!submitting) await cancelGroup();
   };
-  box.onclose = () => { player.pause(); clearTimeout(timer); library.close(); };
+  box.onclose = () => { stopText(); player.pause(); clearTimeout(timer); library.close(); };
   render(); preview(); previewLast();
   save(); update();
   profile.detect();
-  return incoming => {
+  return (node,incoming) => {
+    launcher = node;
+    syncText();
     if (!box.open) box.showModal();
-    if (incoming?.trim() && incoming !== areas.action.value &&
-        (!areas.action.value.trim() || window.confirm(t.replaceAction))) {
-      areas.action.value = incoming;
-      areas.action.oninput();
-      areas.action.focus();
-    }
+    applyText(incoming);
     library.refresh();
     requestAnimationFrame(resizeAction);
     if (!busy) { job = read(".job"); load(); if (job) library.begin(job); check(job); }
@@ -1202,23 +1333,24 @@ app.registerExtension({
   async beforeRegisterNodeDef(Node, data) {
     if (data.name !== type) return;
     const t = await labels;
-    function show(text) {
+    function show(node,text) {
       try {
         open ??= director(t);
-        open(text);
+        open(node,text);
       } catch(e) { window.alert(t.storage+"\n"+e.message); }
     }
     const executed = Node.prototype.onExecuted;
     Node.prototype.onExecuted = function(message,...args) {
       const result = executed?.call(this,message,...args);
       const text = message?.director_action?.[0];
-      if (typeof text === "string" && text.trim()) show(text);
+      // Get text reads its scoped history once. Ordinary Run still opens the editor here.
+      if (!message?.director_text_request && typeof text === "string" && text.trim()) show(this,text);
       return result;
     };
     const previous = Node.prototype.onNodeCreated;
     Node.prototype.onNodeCreated = function(...args) {
       const result = previous?.apply(this,args);
-      this.addWidget("button",t.open,null,() => show(),{serialize:false});
+      this.addWidget("button",t.open,null,() => show(this),{serialize:false});
       return result;
     };
   }

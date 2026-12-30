@@ -1,6 +1,6 @@
 import { api } from "../../scripts/api.js";
 
-export function createLibrary({t,el,main,ui,read,write,request,fail,restore,continueClip,submit,isBusy,remember}) {
+export function createLibrary({t,el,main,ui,read,write,request,fail,clearError,restore,continueClip,submit,isBusy,remember}) {
   const isAI = item => item?.upscale?.method === "ai" || !!item?.upscale?.dit;
   const badge = item => t.hd + " · " + (isAI(item) ? (item.upscale.strength ?? 100)+"%" : t.quick);
   // "Name", or "Name 2" when the saved file has a number.
@@ -59,12 +59,37 @@ export function createLibrary({t,el,main,ui,read,write,request,fail,restore,cont
   const use = el(buttons,"button",t.use);
   const next = el(buttons,"button",t.continue);
   next.title = t.continueHint;
+  const joinTools = el(buttons,"div","","joinTools");
+  const join = el(joinTools,"button",t.join);
+  join.title = t.joinHint;
+  const pauseLabel = el(joinTools,"label");
+  pauseLabel.title = t.shortenHint;
+  const shorten = el(pauseLabel,"input");
+  shorten.type = "checkbox";
+  shorten.checked = false;
+  el(pauseLabel,"span",t.shortenStillPause);
+  let joining = false;
+  join.onclick = async () => {
+    if (!selected?.canJoin || joining || deleting || isBusy()) return;
+    const {file,revision} = selected;
+    joining = true;
+    clearError();
+    update();
+    try {
+      const body = {file,revision};
+      if (shorten.checked) body.shortenStillPause = true;
+      const {file:output,reused} = await request("/bravikron/h3-director/join",body);
+      await refresh(output,reused ? body : null);
+    } catch (e) { fail(e); }
+    finally { joining = false; update(); }
+  };
   next.onclick = async () => {
     try { await continueClip(selected); } catch (e) { fail(e); }
   };
   const quality = el(buttons,"button",t.sameQuality);
   const upscale = el(buttons,"button",t.upscale);
   const reason = el(panel,"div","","hint");
+  reason.setAttribute("role","status");
   const meter = el(main.firstElementChild,"div","","meter");
   const bar = el(meter,"progress");
   bar.max = 100;
@@ -84,18 +109,29 @@ export function createLibrary({t,el,main,ui,read,write,request,fail,restore,cont
     empty.hidden = !!selected;
     controls.hidden = player.hidden = caption.hidden = buttons.hidden = reason.hidden = !selected;
     remove.hidden = !s;
-    remove.disabled = isBusy() || deleting;
-    use.disabled = !s || isBusy();
-    next.disabled = !s || isBusy() || deleting;
+    remove.disabled = isBusy() || deleting || joining;
+    use.disabled = !s || isBusy() || !!selected?.joined;
+    next.disabled = use.disabled || deleting;
+    joinTools.hidden = join.hidden = !selected?.canJoin;
+    shorten.disabled = join.disabled = joining || deleting || isBusy();
+    join.textContent = joining ? t.joining : t.join;
     quality.hidden = !s || !["fast","pika"].includes(s.mode);
     quality.disabled = isBusy();
     const why = selected?.available === false ? (selected.upscale ? t.noOriginal : t.noSource) : "";
-    reason.textContent = why;
-    upscale.disabled = !selected || !!why || isBusy();
+    const messages = [why,selected?.joinNotice];
+    const saved = selected?.shortenedFrames;
+    if (!why && Number.isInteger(saved) && s?.fps > 0 && (saved || !selected.joinNotice)) {
+      messages.push(saved ? t.shortened.replace("{seconds}",(saved/s.fps).toFixed(2))
+        .replace("{frames}",saved) : t.noPause);
+    }
+    if (selected?.joined) messages.push(t.continueOriginal);
+    reason.textContent = messages.filter(Boolean).join("\n");
+    upscale.disabled = !selected || !!why || isBusy() || !!(selected.joined && selected.upscale);
     upscale.textContent = isAI(selected) ? t.adjust : t.upscale;
     upscale.title = why;
   }
   function select(item,autoplay=false) {
+    if (item?.file !== selected?.file) shorten.checked = false;
     selected = item;
     play.textContent = t.play;
     position.value = 0;
@@ -117,15 +153,16 @@ export function createLibrary({t,el,main,ui,read,write,request,fail,restore,cont
       player.style.setProperty("--ratio",dimensions?.width / dimensions?.height || 1);
       caption.textContent = [clipTitle(item),item.upscale ? badge(item) : "",s && t[s.mode],
         dimensions && dimensions.width+" × "+dimensions.height,
-        s && t.seed+" "+s.seed,new Date(item.time).toLocaleString("en-GB")].filter(Boolean).join(" · ");
+        s && !item.joined && t.seed+" "+s.seed,new Date(item.time).toLocaleString("en-GB")].filter(Boolean).join(" · ");
       if (autoplay) player.play().catch(e => { if (e.name !== "AbortError") fail(e); });
     }
     update();
   }
-  async function refresh(preferred) {
+  async function refresh(preferred,reopened=null) {
     const token = ++serial;
     try {
-      const {items,seed,maxCost} = await request("/bravikron/h3-director/clips");
+      const query = reopened ? "?preferred="+encodeURIComponent(preferred) : "";
+      const {items,seed,maxCost} = await request("/bravikron/h3-director/clips"+query);
       if (token !== serial) return;
       remember(maxCost);
       unavailable = seed.reason || "";
@@ -142,7 +179,7 @@ export function createLibrary({t,el,main,ui,read,write,request,fail,restore,cont
         const s = item.settings;
         const dims = item.upscale || s;
         const stamp = new Date(item.time).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
-        const label = (item.upscale ? badge(item) : t[s?.mode] || t.clip);
+        const label = item.upscale ? badge(item) : (item.joined ? t.joined : t[s?.mode] || t.clip);
         const name = clipTitle(item);
         button.title = [name,label,stamp,item.file].filter(Boolean).join(" · ");
         button.setAttribute("aria-label",button.title);
@@ -157,7 +194,11 @@ export function createLibrary({t,el,main,ui,read,write,request,fail,restore,cont
       }
       if (!items.length) el(rail,"div",t.noClips,"hint");
       const wanted = preferred || read(".selected");
-      select(items.find(item => item.file === wanted) || items[0]);
+      const match = items.find(item => item.file === wanted);
+      if (reopened && match) {
+        const joinNotice = reopened.shortenStillPause && !match.shortenedFrames ? t.noPauseReused : t.alreadyJoined;
+        select({...match,joinNotice});
+      } else select(match || items[0]);
     } catch(e) { fail(e); }
   }
   remove.onclick = async () => {
@@ -234,7 +275,7 @@ export function createLibrary({t,el,main,ui,read,write,request,fail,restore,cont
     const cached = target.reuse && reuse.checked;
     quick.setAttribute("aria-pressed",String(!neural));
     ai.setAttribute("aria-pressed",String(neural));
-    ai.disabled = !!unavailable && !target.reuse;
+    ai.disabled = !!target.joined || (!!unavailable && !target.reuse);
     mix.hidden = !neural;
     percent.textContent = strength.value+"%";
     reuseLine.hidden = !neural || !target.reuse;
@@ -259,7 +300,7 @@ export function createLibrary({t,el,main,ui,read,write,request,fail,restore,cont
     strength.value = isAI(target) ? target.upscale.strength ?? 100 : 40;
     size = target.upscale?.ai_size || "balanced";
     reuse.checked = !!target.reuse;
-    chooseMethod(target.reuse || (isAI(target) && !unavailable) ? "ai" : "quick");
+    chooseMethod(!target.joined && (target.reuse || (isAI(target) && !unavailable)) ? "ai" : "quick");
     popup.showModal();
   };
   start.onclick = () => {

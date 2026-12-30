@@ -1,5 +1,6 @@
 """Local Director library and bounded-memory MP4 export."""
 import asyncio
+import hashlib
 from time import perf_counter
 import gc
 import ipaddress
@@ -17,6 +18,7 @@ from uuid import UUID, uuid4
 from aiohttp import web
 import folder_paths
 from server import PromptServer
+from . import director_join
 
 TEXT = json.loads((Path(__file__).parent / "web/en.json").read_text(encoding="utf-8"))
 routes = PromptServer.instance.routes
@@ -191,7 +193,7 @@ def completed_cost(path, revision, side_revision):
     # Cache only the number. A replaced MP4 or JSON changes the cache key.
     data = record(path)
     settings = data.get("settings", {})
-    if data.get("upscale") or not job_id(settings):
+    if data.get("upscale") or data.get("joined") or not job_id(settings):
         return 0
     w, h, frames = (settings.get(k) for k in ("width", "height", "length"))
     if not all(type(n) is int and n > 0 for n in (w, h, frames)):
@@ -199,7 +201,7 @@ def completed_cost(path, revision, side_revision):
     return w * h * frames
 
 
-def library():
+def library(preferred=None):
     files = []
     max_cost = 0
     for path in folder().glob("*.mp4"):
@@ -217,7 +219,12 @@ def library():
             continue
     items = []
     cached = cached_source()
-    for stamp, path in sorted(files, reverse=True)[:30]:
+    recent = sorted(files, reverse=True)[:30]
+    if preferred:
+        match = next((entry for entry in files if entry[1].name == preferred), None)
+        if match and match not in recent:
+            recent = [match, *recent[:29]]
+    for stamp, path in recent:
         data = record(path)
         # Native SaveVideo creates the MP4 before the archive node finishes.
         if not data and clip_parts(path.name):
@@ -230,13 +237,136 @@ def library():
             detail_size = None
             available = reuse = False
         items.append({"detailSize":detail_size,"reuse":reuse,"available":available,"file": path.name, "time": stamp // 1_000_000, "revision": str(stamp),
-                      "settings": data.get("settings"), "upscale": data.get("upscale")})
+                      "settings": data.get("settings"), "upscale": data.get("upscale"),
+                      "joined": bool(data.get("joined")),
+                      "shortenedFrames": (data["joined"].get("shortenedFrames")
+                                          if isinstance(data.get("joined"), dict) else None),
+                      "canJoin": bool(director_join.parent(data)) and not data.get("joined")})
     return {"items": items, "seed": seed_status(), "maxCost": max_cost}
 
 
 @routes.get(BASE + "/clips")
 async def clips(request):
-    return web.json_response(await asyncio.to_thread(library), headers={"Cache-Control": "no-store"})
+    return web.json_response(await asyncio.to_thread(library, request.query.get("preferred")),
+                             headers={"Cache-Control": "no-store"})
+
+
+def join_chain(name, revision):
+    if folder().resolve() != Path(folder_paths.get_output_directory()).resolve() / "H3" / "Director":
+        raise director_join.JoinError(TEXT["joinChain"])
+    link = {"file": name, "revision": revision}
+    seen = set()
+    chain = []
+    while link:
+        if not isinstance(link, dict) or not isinstance(link.get("file"), str):
+            raise director_join.JoinError(TEXT["joinChain"])
+        name = link["file"]
+        missing = TEXT["joinMissing"].format(file=name)
+        try:
+            path = source(name)
+            data = record(path)
+            stamp = str(path.stat().st_mtime_ns)
+            side = path.with_suffix(".json").stat().st_mtime_ns
+        except (OSError, ValueError):
+            raise director_join.JoinError(missing) from None
+        # The selected clip must still be current. A revised ancestor with the
+        # same Director job ID is a new input version, not a stale selection.
+        same_job = bool(job_id(data.get("settings"))) and link.get("id") == job_id(data.get("settings"))
+        if (not data or data.get("joined") or (link.get("revision", stamp) != stamp and not same_job)
+                or ("id" in link and not same_job)):
+            raise director_join.JoinError(missing)
+        if path in seen:
+            raise director_join.JoinError(TEXT["joinChain"])
+        seen.add(path)
+        chain.append((path, stamp, side))
+        link = director_join.parent(data)
+    if len(chain) < 2:
+        raise director_join.JoinError(TEXT["joinChain"])
+    return chain[::-1]
+
+
+def media_digest(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def existing_join(key):
+    for path in folder().glob("*.mp4"):
+        try:
+            if path.is_symlink() or not path.is_file():
+                continue
+            data = record(path)
+            info = data.get("joined")
+            if (not data.get("upscale") and isinstance(info, dict)
+                    and info.get("reuseKey") == key and info.get("sha256") == media_digest(path)):
+                return path
+        except OSError:
+            continue
+    return None
+
+
+def join_clips(name, revision, shorten=False):
+    chain = join_chain(name, revision)
+    paths = [entry[0] for entry in chain]
+    shape = director_join.geometry(paths[0])
+    for path in paths[1:]:
+        actual = director_join.geometry(path)
+        if actual != shape:
+            raise director_join.JoinError(TEXT["joinMismatch"].format(file=path.name,
+                             expected=director_join.describe(shape), actual=director_join.describe(actual)))
+    cuts = (director_join.pause_cuts(paths, shape[2]) if shorten
+            else [director_join.Cut()] * (len(paths)-1))
+    # Duplicate removal is deterministic for the same source bytes. Only
+    # the actual extra cuts distinguish two requests, never the checkbox.
+    key = {"version": 1, "sources": [{"file": p.name, "revision": stamp, "sha256": media_digest(p)}
+                                    for p, stamp, _ in chain],
+           "cuts": [list(cut) for cut in cuts]}
+    existing = existing_join(key)
+    if existing:
+        if join_chain(name, revision) != chain:
+            raise director_join.JoinError(TEXT["joinChain"])
+        return existing, True
+    job = str(uuid4())
+    temp = folder() / f".{job}.part"
+    try:
+        length, seams = director_join.export(paths, temp, shape, video_track, emit, cuts, shorten)
+        if join_chain(name, revision) != chain:
+            raise director_join.JoinError(TEXT["joinChain"])
+        label = clean_label(paths[-1].stem + " Joined") or TEXT["joined"]
+        settings = {"id": job, "clipName": label, "width": shape[0], "height": shape[1],
+                    "fps": float(shape[2]), "length": length}
+        joined = {"files": [p.name for p in paths], "seams": seams, "reuseKey": key, "sha256": media_digest(temp)}
+        if shorten:
+            joined["shortenedFrames"] = sum(s["trimLeft"] + s["trimRight"] for s in seams)
+        return publish(temp, f"H3-{job}_00001_", label, {"version": 1, "settings": settings, "joined": joined}), False
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+_join_lock = asyncio.Lock()
+
+
+@routes.post(BASE + "/join")
+async def join(request):
+    if request.content_type != "application/json":
+        return web.json_response({"error": TEXT["joinChain"]}, status=400)
+    try:
+        data = await request.json()
+        if not isinstance(data, dict) or not isinstance(data.get("revision"), str):
+            raise director_join.JoinError(TEXT["joinChain"])
+        if _join_lock.locked():
+            return web.json_response({"error": TEXT["joinBusy"]}, status=409)
+        async with _join_lock:
+            result, reused = await asyncio.to_thread(join_clips, data.get("file"), data["revision"],
+                                                     data.get("shortenStillPause") is True)
+        return web.json_response({"file": result.name, "reused": reused})
+    except director_join.JoinError as exc:
+        return web.json_response({"error": str(exc)}, status=409)
+    except (ValueError, OSError, IndexError, TypeError, RuntimeError, director_join.av.FFmpegError):
+        return web.json_response({"error": TEXT["joinFailed"]}, status=409)
 
 
 def final_frame(name, revision):
@@ -799,8 +929,10 @@ def upscale(task):
         if cache_temp.is_file() and cache_temp.stat().st_size <= CACHE_LIMIT:
             cache_temp.replace(detail_cache())
         mm.throw_exception_if_processing_interrupted()
-        dest = publish(temp, dest.stem, label, {"version":1,"settings":info.get("settings"),
-                       "prompt":info.get("prompt"),"upscale":config})
+        data = {"version":1,"settings":info.get("settings"),"prompt":info.get("prompt"),"upscale":config}
+        if info.get("joined"):
+            data["joined"] = info["joined"]
+        dest = publish(temp, dest.stem, label, data)
         return {"ui":{"director_file":[dest.name]},"result":()}
     finally:
         UPSCALE.pop(job,None)

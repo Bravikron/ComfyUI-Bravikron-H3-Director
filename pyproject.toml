@@ -1,6 +1,6 @@
 [project]
 name = "bravikron-h3-director"
-version = "0.11.0"
+version = "0.12.0"
 description = "Make short videos with sound in ComfyUI using MiniMax H3, with text or an optional photo."
 readme = "README.md"
 license = { text = "MIT License" }

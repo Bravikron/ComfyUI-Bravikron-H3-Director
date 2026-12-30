@@ -42,7 +42,11 @@ class BravikronH3Director:
         # Running the launcher only sends editable text to the submitting client.
         if video is None:
             if isinstance(prompt, str) and prompt.strip():
-                return {"ui": {"director_action": [prompt]}, "result": ()}
+                ui = {"director_action": [prompt]}
+                request_id = (extra_pnginfo or {}).get("director_text_request")
+                if request_id:
+                    ui["director_text_request"] = [request_id]
+                return {"ui": ui, "result": ()}
             return ()
         settings = (extra_pnginfo or {}).get("h3_director")
         if not settings:
