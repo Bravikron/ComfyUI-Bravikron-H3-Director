@@ -1,5 +1,7 @@
 import { api } from "../../scripts/api.js";
 
+import { defaultModel } from "./writer_prompt.js";
+
 const endpoint = "/bravikron/h3-director/downloads";
 const live = state => ["running","checking","paused","retrying","cancelling"].includes(state);
 function bytes(n) {
@@ -129,6 +131,8 @@ export function createDownloads({ui,el,t,models,fields,selects,library,reload}) 
       offer(line,row);
     }
     bulk(modelList,h3);
+    const writer = info.items.find(r=>r.name===defaultModel && !r.present);
+    if (writer) offer(el(modelList,"div","Write with AI · "+writer.name,"modelDownload"),writer);
   }
   async function reviewFiles(rows) {
     error = "";
@@ -145,7 +149,7 @@ export function createDownloads({ui,el,t,models,fields,selects,library,reload}) 
       link(box,t.dlPage,row.page);
       link(box,t.dlLicense,row.license);
     }
-    const h3 = plan.rows.find(file => rows.some(r => r.name === file.name && r.folder !== "seedvr2"));
+    const h3 = plan.rows.find(file => rows.some(r => r.name === file.name && r.name !== defaultModel && r.folder !== "seedvr2"));
     let consent;
     if (h3) {
       const line = el(review,"label","","reuse");

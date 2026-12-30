@@ -139,7 +139,15 @@ progress {accent-color:#8ee4ce; width:100%; height:13px}
 .rail {display:flex; gap:10px; padding:7px 0 2px; overflow-x:auto}
 .rail button {position:relative; flex:none; padding:0; overflow:hidden; border-radius:7px; border:2px solid transparent; background:none}
 .rail button[aria-pressed=true] {border-color:#8ee4ce}
-.rail video {display:block; width:auto; height:clamp(76px,9vh,104px); object-fit:cover; pointer-events:none}
+.writer.upscaleOptions {width:min(580px,92vw); max-height:86vh; overflow:auto}
+.writer .tools {display:flex; flex-wrap:wrap; gap:8px}
+.writer small,.writer select {display:block; margin-bottom:8px}
+.writer strong {color:#8ee4ce}
+.writer textarea {line-height:1.45}
+.insert {margin-left:5px}
+.rail .preview {position:relative}
+.clipStats {color:#c6d2e2; font-size:11px; padding:4px; white-space:nowrap; font-variant-numeric:tabular-nums}
+.rail video {display:block; margin:auto; width:auto; height:clamp(76px,9vh,104px); object-fit:cover; pointer-events:none}
 .rail span {white-space:normal; line-height:1.15; text-align:center; display:block; position:absolute; inset:auto 0 0; color:white; background:linear-gradient(transparent,#06090ee8); font-size:11px; font-weight:600; padding:14px 0 3px; pointer-events:none}
 .rail span b {display:block; color:white; font:inherit; font-weight:700; text-shadow:0 1px 2px #06090e; padding:0 4px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .rail span small {display:block; font-size:10px; font-weight:400; color:#c6d2e2}

@@ -5,9 +5,12 @@ import { graph, settings } from "../web/profiles.js";
 const source = readFileSync(new URL("../web/library.js", import.meta.url), "utf8");
 const t = JSON.parse(readFileSync(new URL("../web/en.json", import.meta.url)));
 const stub = "const api = { addEventListener() {}, apiURL: s => s };";
-const { createLibrary } = await import("data:text/javascript;base64," +
+const { createLibrary, clipStats } = await import("data:text/javascript;base64," +
   Buffer.from(source.replace(/^import .*?;/, stub)).toString("base64"));
 
+const clip = {settings:{width:576,height:1024,length:243,fps:24}};
+assert.equal(clipStats(clip,466),"576×1024 · 10.1 s · 7:46");
+assert.equal(clipStats(clip),"576×1024 · 10.1 s");
 const buttons = new Map();
 let checkbox, status;
 function el(parent, tag, textContent) {

@@ -97,6 +97,10 @@ export async function getText(task,node,type,t) {
   }
   if (task.cancelled) return;
   const prompt = textGraph(serialized.output,id,type,t.textLink);
+  return runText(task,prompt,id,t);
+}
+
+export async function runText(task,prompt,id,t) {
   if ((await queue()).length) throw new Error(t.textBusy);
   if (task.cancelled) return;
   const result = await call("/prompt",{

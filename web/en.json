@@ -1,6 +1,6 @@
 {
   "title": "Bravikron H3 Director",
-  "version": "0.12.1 beta",
+  "version": "0.13.0 beta",
   "help": "Connect a text output to prompt and run the workflow to edit it in Action. Click Make in Director to create a video.",
   "open": "Open Director",
   "website": "bravikron.com",
@@ -97,7 +97,7 @@
   "clipNameHint": "Optional. Use up to 60 characters. Leave blank for the default filename.",
   "modeHints": {
     "fast": "8 steps with the Turbo LoRA. Quick ideas.",
-    "pika": "6 steps with the Pika LoRA. Best for five-second shots.",
+    "pika": "6 steps with the Pika LoRA. Quick, good for most shots.",
     "quality": "20 steps, no speed LoRA. Slowest, closest to the base model."
   },
   "fast": "Fast",
@@ -168,7 +168,7 @@
   "empty": "No matching files",
   "insert": "+ [line]",
   "player": "Selected clip",
-  "noSelection": "Describe the action, optionally add a photo and click Make. Your first clip will appear here.",
+  "noSelection": "Your clip will appear here",
   "use": "Use settings",
   "sameQuality": "Same in Quality",
   "hd": "1080p",

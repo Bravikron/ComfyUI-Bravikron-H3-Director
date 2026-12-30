@@ -1,5 +1,6 @@
 import { createDownloads } from "./downloads.js";
-import { sizes, modes, settings, profileControls, graph, cleanClipName, byTime, nextMoment, checkMoments,
+import { createWriter } from "./writer.js";
+import { readyPrompt, missingTriggers, addTrigger, sizes, modes, settings, profileControls, graph, cleanClipName, byTime, nextMoment, checkMoments,
   dimensions, syncChoice, maxSeconds, memoryWarning, restoreTiming } from "./profiles.js";
 import { createLibrary } from "./library.js";
 import { getText, cancelText } from "./get_text.js";
@@ -52,6 +53,10 @@ function director(t) {
   const root = document.createElement("div");
   box.append(root);
   const ui = root.attachShadow({mode:"open"});
+  // Outside the shadow tree ComfyUI sees the host instead of the focused field.
+  // Let the controls handle events first and preserve native editing and undo.
+  for (const type of ["copy","cut","paste","keydown","keypress","keyup"])
+    box.addEventListener(type,event => event.stopPropagation());
   const dropTargets = new WeakMap();
   let highlighted;
   function highlight(target) {
@@ -306,7 +311,12 @@ function director(t) {
   }
   group("mode",Object.keys(modes));
   const modeHint = el(right,"div","","hint");
-  compact.before(modeHint);
+  const turboHint = el(right,"div","This turbo model can run in 8 steps. ","hint");
+  compact.before(modeHint,turboHint);
+  el(turboHint,"button","Use 8 steps").onclick = () => {
+    draft.expert = {...draft.expert,steps:8};
+    save(); render();
+  };
   modeHint.setAttribute("aria-live","polite");
   group("format",Object.keys(sizes));
   const sizeRow = group("size",["small","medium","large"]);
@@ -350,9 +360,30 @@ function director(t) {
       };
     }
     area.value = draft[name] || "";
-    area.oninput = () => { draft[name] = area.value; save(); resizeAction(); };
+    area.oninput = () => {
+      draft[name] = area.value;
+      save(); resizeAction(); promptNote();
+      if (name === "action") writer.reset();
+    };
     draft[name] = area.value;
     if (name === "speech") el(right,"div",t.lineHint,"hint");
+  }
+  const ready = el(right,"div","","hint");
+  areas.action.parentElement.after(ready);
+  function promptNote() {
+    ready.hidden = !readyPrompt(areas.action.value);
+    if (ready.hidden) { ready.replaceChildren(); return; }
+    ready.textContent = "Using the complete H3 prompt as written." +
+      (areas.speech.value.trim() || areas.background.value.trim() ? " Dialogue and Background sound will be ignored." : "");
+    const action = areas.action;
+    for (const trigger of missingTriggers(action.value,draft.loras)) {
+      const row = el(ready,"div","Missing LoRA trigger: "+trigger+" ");
+      el(row,"button","Add").onclick = () => {
+        action.value = addTrigger(action.value,trigger);
+        action.oninput();
+        action.focus();
+      };
+    }
   }
   let launcher, textTask;
   const textTools = el(right,"div","","textTools");
@@ -615,6 +646,7 @@ function director(t) {
   },true);
   box.addEventListener("close",() => activeList?.close());
   function drawRows() {
+    promptNote();
     loraError.textContent = "";
     activeList?.close();
     rows.replaceChildren();
@@ -647,7 +679,7 @@ function director(t) {
       toggle.type = "checkbox";
       toggle.title = t.enabled;
       toggle.checked = entry.enabled;
-      toggle.onchange = () => { loraError.textContent = ""; entry.enabled = toggle.checked; save(); };
+      toggle.onchange = () => { loraError.textContent = ""; entry.enabled = toggle.checked; save(); promptNote(); };
       const field = el(row,"div","","search");
       const search = el(field,"input");
       search.type = "search";
@@ -666,7 +698,7 @@ function director(t) {
           triggerMap.set(entry.file,entry.trigger);
           write(".triggers",[...triggerMap]);
         }
-        save();
+        save(); promptNote();
       };
       const remove = el(row,"button","×","remove");
       remove.title = t.remove;
@@ -680,7 +712,7 @@ function director(t) {
           if (!control.value || !control.validity.valid) return;
           entry.strength = Number(control.value);
           (control === number ? slider : number).value = entry.strength;
-          save();
+          save(); promptNote();
         };
         control.onchange = () => { control.value = entry.strength; };
       }
@@ -711,7 +743,7 @@ function director(t) {
         }
         search.title = file;
         closeList();
-        save(); inspect();
+        save(); promptNote(); inspect();
       }
       function mark(file) {
         const option = options.get(file);
@@ -813,6 +845,7 @@ function director(t) {
   }
   async function restore(saved) {
     firstError.textContent = lastError.textContent = momentError.textContent = "";
+    writer.reset();
     const restored = original(saved);
     if (!modes[restored.mode] || !sizes[restored.format]) throw new Error(t.invalid);
     for (const key of Object.keys(draft)) delete draft[key];
@@ -849,6 +882,8 @@ function director(t) {
   const explainError = message => /out of memory|outofmemory|memoryerror|\boom\b|allocation on device|cannot allocate memory|not enough memory/i.test(message)
     ? t.memoryError+"\n"+message : message;
   const fail = e => { error.textContent = t.error + "\n" + explainError(e.message); };
+  const writer = createWriter({ui,el,t,action:areas.action,read,write,uuid,current:()=>settings(draft),
+    models:()=>{ revealModels(); details.scrollIntoView({block:"start"}); }});
   const selects = {};
   const downloads = createDownloads({ui,el,t,models,fields,selects,library,reload:async files=>{
     for (const [field,[,file]] of Object.entries(models)) {
@@ -866,6 +901,7 @@ function director(t) {
   }
   function applyClip(clip) {
     firstError.textContent = lastError.textContent = momentError.textContent = "";
+    writer.reset();
     Object.assign(draft,clip);
     moments.open = !!draft.timedPhotos.length;
     ending.open = !!(draft.lastPhoto || draft.same);
@@ -890,18 +926,32 @@ function director(t) {
     const next = blankClip();
     while (next.seed === draft.seed) next.seed = newSeed();
     dismissUndo();
-    previousClip = structuredClone(Object.fromEntries(Object.keys(next).map(k => [k,draft[k]])));
+    const saved = structuredClone(Object.fromEntries(Object.keys(next).map(k => [k,draft[k]])));
+    previousClip = {draft:saved,viewer:library.clearViewer(!!job),seed:read(".lastSeed")};
+    write(".lastSeed",null);
+    showSeed();
     applyClip(next);
     notice.hidden = false;
     undoUntil = Date.now()+10000;
     undoTimer = setTimeout(dismissUndo,10000);
   };
   undo.onclick = () => {
-    if (previousClip && Date.now() < undoUntil) applyClip(previousClip);
+    if (previousClip && Date.now() < undoUntil) {
+      library.restoreViewer(previousClip.viewer);
+      if (read(".lastSeed") == null) write(".lastSeed",previousClip.seed);
+      showSeed();
+      applyClip(previousClip.draft);
+    }
     dismissUndo();
   };
   function revealModels() { details.open = more.open = true; }
+  function syncTurbo() {
+    const file = (selects.unet?.value || draft.unet || "").split(/[\\/]/).pop();
+    turboHint.hidden = !/turbo/i.test(file) || settings(draft).steps <= 8;
+  }
   function render() {
+    syncTurbo();
+    promptNote();
     choices.forEach(sync => sync());
     modeHint.textContent = t.modeHints[draft.mode];
     const s = settings(draft);
@@ -936,7 +986,7 @@ function director(t) {
     syncText();
     library.update();
     fresh.disabled = undo.disabled = busy || !!textTask || !loaded;
-    make.disabled = busy || !!job || !!textTask || !loaded;
+    writer.launch.disabled = make.disabled = busy || !!job || !!textTask || !loaded;
     stop.hidden = !job;
     stop.disabled = !job || (busy && !submitting) || stopping;
     refresh.disabled = busy;
@@ -949,7 +999,7 @@ function director(t) {
   async function load() {
     loaded = false;
     refresh.disabled = true;
-    make.disabled = true;
+    writer.launch.disabled = make.disabled = true;
     library.update();
     if (!job && !status.textContent.startsWith(t.failed)) error.textContent = "";
     fields.replaceChildren(t.loading);
@@ -976,6 +1026,7 @@ function director(t) {
         select.onchange = () => {
           warning.hidden = !!select.value;
           draft[name] = select.value;
+          syncTurbo();
           downloads.paint();
           drawRows();
           save();
@@ -1345,7 +1396,7 @@ function director(t) {
     update();
     if (!submitting) await cancelGroup();
   };
-  box.onclose = () => { stopText(); player.pause(); clearTimeout(timer); library.close(); };
+  box.onclose = () => { writer.close(); stopText(); player.pause(); clearTimeout(timer); library.close(); };
   render(); preview(); previewLast();
   save(); update();
   profile.detect();

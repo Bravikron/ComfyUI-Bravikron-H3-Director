@@ -281,15 +281,48 @@ export function profileControls({t,more,custom,draft,el,request,render,save,read
   return {sync,choose,detect,confirmLoad,remember};
 }
 
+export function readyPrompt(action) {
+  return ["integrated_multimodal_description","overall_soundscape","non_diegetic_music"]
+    .every(name => new RegExp("\\b"+name+"\\b[\\t *_\x60\"'\\]]*(?:[:：]|$)", "im").test(action));
+}
+
+const activeLoras = rows => rows.filter(row => row.enabled && row.file && row.strength !== 0);
+const triggerList = rows => [...new Set(rows.map(row => row.trigger?.trim()).filter(Boolean))];
+
+export function missingTriggers(action,rows) {
+  if (!readyPrompt(action)) return [];
+  return triggerList(activeLoras(rows)).filter(trigger => {
+    // Match literal trigger phrases, not fragments of longer words.
+    const literal = trigger.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+    const word = /[\p{L}\p{N}_]/u;
+    const left = word.test(trigger[0]) ? "(?<![\\p{L}\\p{N}_])" : "";
+    const right = word.test(trigger.at(-1)) ? "(?![\\p{L}\\p{N}_])" : "";
+    return !new RegExp(left+literal+right,"u").test(action);
+  });
+}
+
+export function addTrigger(action,trigger) {
+  // A photo reference before the description can also mention [Shot 1].
+  const heading = /\bintegrated_multimodal_description\b[\t *_\x60"'\]]*(?:[:：]|$)[* \t]*"?/im.exec(action);
+  if (!heading) return action;
+  const start = heading.index + heading[0].length;
+  const description = action.slice(start);
+  const shot = /\[shot\s+1\]/i.exec(description);
+  const offset = shot ? shot.index + shot[0].length : 0;
+  const marker = shot ? " " : "[Shot 1] ";
+  const space = /^\s/.test(description.slice(offset)) ? "" : " ";
+  return action.slice(0,start+offset)+marker+trigger+","+space+description.slice(offset);
+}
+
 export function graph(s,type) {
   const {width,height,length,action,speech} = s;
   const voice = speech.trim() ? "The subject says exactly " + JSON.stringify(speech.trim()) + "." : s.recording ? "" : "No speech.";
   const placed = action.includes("[line]");
   const scene = placed ? action.replace("[line]",() => voice).replaceAll("[line]","") : action.trim()+(voice ? " "+voice : "");
   const ending = s.lastFrame ? " At "+((length-1)/s.fps).toFixed(2)+" seconds, the final frame matches <Picture 2>." : "";
-  const active = s.loras.filter(row => row.enabled && row.file && row.strength !== 0);
-  const triggers = [...new Set(active.map(row => row.trigger.trim()).filter(Boolean))].join(", ");
-  const prompt = [
+  const active = activeLoras(s.loras);
+  const triggers = triggerList(active).join(", ");
+  const prompt = readyPrompt(action) ? action : [
     s.photo && "For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced." + ending,
     "integrated_multimodal_description: [Shot 1] One continuous shot" + (s.photo ? " starting from <Picture 1>. " : ". ") + (triggers ? triggers+". " : "") + scene,
     !s.recording && "overall_soundscape: " + (s.background?.trim() || "Natural ambient sound") + ". " + (placed && speech.trim() ? "Dialogue as described in the shot." : voice),

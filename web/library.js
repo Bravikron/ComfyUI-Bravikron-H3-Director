@@ -1,5 +1,14 @@
 import { api } from "../../scripts/api.js";
 
+export function clipStats(item,render,video) {
+  const s = item.settings, dims = item.upscale || s;
+  const w = video?.videoWidth || dims?.width, h = video?.videoHeight || dims?.height;
+  const seconds = video?.duration || (dims?.frames || s?.length)/(dims?.fps || s?.fps);
+  const elapsed = Math.round(render || item.upscale?.total_seconds);
+  return [w && h && w+"×"+h, Number.isFinite(seconds) && seconds.toFixed(1)+" s",
+    elapsed >= 0 && Math.floor(elapsed/60)+":"+String(elapsed%60).padStart(2,"0")].filter(Boolean).join(" · ");
+}
+
 export function createLibrary({t,el,main,ui,read,write,request,fail,clearError,restore,continueClip,submit,isBusy,remember}) {
   const isAI = item => item?.upscale?.method === "ai" || !!item?.upscale?.dit;
   const badge = item => t.hd + " · " + (isAI(item) ? (item.upscale.strength ?? 100)+"%" : t.quick);
@@ -102,7 +111,7 @@ export function createLibrary({t,el,main,ui,read,write,request,fail,clearError,r
   const folder = el(title,"button",t.folder);
   const rail = el(library,"div","","rail");
   let selected, unavailable = "", serial = 0, clock = null;
-  let progress = read(".progress");
+  let progress = read(".progress"), viewerRevision = 0;
   const url = file => api.apiURL("/view?"+new URLSearchParams({filename:file,subfolder:"H3/Director",type:"output"}));
   function update() {
     const s = selected?.settings;
@@ -158,11 +167,38 @@ export function createLibrary({t,el,main,ui,read,write,request,fail,clearError,r
     }
     update();
   }
-  async function refresh(preferred,reopened=null) {
-    const token = ++serial;
+  function clearViewer(running) {
+    viewerRevision++;
+    const snapshot = {selected,progress,wanted:read(".selected")};
+    write(".selected","");
+    select(null);
+    if (!running) finish();
+    return snapshot;
+  }
+  function restoreViewer(snapshot) {
+    viewerRevision++;
+    if (!progress && snapshot.progress?.done) {
+      progress = snapshot.progress;
+      write(".progress",progress);
+      show();
+    }
+    const file = snapshot.selected?.file ?? snapshot.wanted;
+    write(".selected",file);
+    if (!file || [...rail.querySelectorAll("button")].some(b=>b.dataset.file === file))
+      select(snapshot.selected);
+  }
+  async function refresh(preferred,reopened=null,elapsed) {
+    const token = ++serial, viewer = viewerRevision;
     try {
       const query = reopened ? "?preferred="+encodeURIComponent(preferred) : "";
       const {items,seed,maxCost} = await request("/bravikron/h3-director/clips"+query);
+      // Key measurements by the MP4 revision so a reused filename never inherits a time.
+      const timings = read(".renderSeconds") || {};
+      const target = items.find(item=>item.file===preferred);
+      if (elapsed > 0 && target?.revision) {
+        timings[target.revision] = elapsed;
+        write(".renderSeconds",timings);
+      }
       if (token !== serial) return;
       remember(maxCost);
       unavailable = seed.reason || "";
@@ -171,7 +207,10 @@ export function createLibrary({t,el,main,ui,read,write,request,fail,clearError,r
         const button = el(rail,"button");
         button.dataset.file = item.file;
         button.title = item.file;
-        const thumb = el(button,"video");
+        const frame = el(button,"div","","preview");
+        const thumb = el(frame,"video");
+        const render = timings[item.revision];
+        const stats = el(button,"div",clipStats(item,render),"clipStats");
         thumb.muted = true;
         thumb.playsInline = true;
         thumb.preload = "metadata";
@@ -184,8 +223,11 @@ export function createLibrary({t,el,main,ui,read,write,request,fail,clearError,r
         button.title = [name,label,stamp,item.file].filter(Boolean).join(" · ");
         button.setAttribute("aria-label",button.title);
         thumb.style.aspectRatio = dims?.width / dims?.height || 1;
-        thumb.onloadedmetadata = () => { thumb.style.aspectRatio = thumb.videoWidth/thumb.videoHeight; };
-        const text = el(button,"span",name ? "" : label);
+        thumb.onloadedmetadata = () => {
+          thumb.style.aspectRatio = thumb.videoWidth/thumb.videoHeight;
+          stats.textContent = clipStats(item,render,thumb);
+        };
+        const text = el(frame,"span",name ? "" : label);
         if (name) {
           el(text,"b",name);
           el(text,"small",label);
@@ -193,12 +235,12 @@ export function createLibrary({t,el,main,ui,read,write,request,fail,clearError,r
         button.onclick = () => select(item,true);
       }
       if (!items.length) el(rail,"div",t.noClips,"hint");
-      const wanted = preferred || read(".selected");
+      const wanted = (viewer === viewerRevision && preferred) || read(".selected");
       const match = items.find(item => item.file === wanted);
-      if (reopened && match) {
+      if (viewer === viewerRevision && reopened && match) {
         const joinNotice = reopened.shortenStillPause && !match.shortenedFrames ? t.noPauseReused : t.alreadyJoined;
         select({...match,joinNotice});
-      } else select(match || items[0]);
+      } else select(wanted === "" ? null : match || items[0]);
     } catch(e) { fail(e); }
   }
   remove.onclick = async () => {
@@ -317,7 +359,7 @@ export function createLibrary({t,el,main,ui,read,write,request,fail,clearError,r
   };
   function show() {
     meter.hidden = !progress;
-    if (!progress) return;
+    if (!progress) { bar.value = 0; stats.textContent = ""; return; }
     const {value,max,start,end,up,done} = progress;
     const percent = done ? 100 : max ? Math.min(99,Math.floor(value*100/max)) : 0;
     bar.value = percent;
@@ -375,17 +417,14 @@ export function createLibrary({t,el,main,ui,read,write,request,fail,clearError,r
     clearInterval(clock);
     clock = null;
     if (file) {
+      const stamp = event => messages.find(([name]) => name === event)?.[1]?.timestamp;
+      const start = stamp("execution_start"), end = stamp("execution_success");
       if (progress) {
         Object.assign(progress,{done:true,end:Date.now(),value:progress.max});
-        if (progress.up) {
-          // Use ComfyUI's execution time even if polling missed the last part.
-          const stamp = event => messages.find(([name]) => name === event)?.[1]?.timestamp;
-          const start = stamp("execution_start"), end = stamp("execution_success");
-          if (Number.isFinite(start) && Number.isFinite(end) && end >= start)
-            Object.assign(progress,{start,end});
-        }
+        if (Number.isFinite(start) && Number.isFinite(end) && end >= start)
+          Object.assign(progress,{start,end});
       }
-      refresh(file);
+      refresh(file,null,(end-start)/1000);
     } else progress = null;
     write(".progress",progress);
     show();
@@ -403,5 +442,5 @@ export function createLibrary({t,el,main,ui,read,write,request,fail,clearError,r
     if (popup.open) chooseMethod(method);
     update();
   }
-  return {update,refresh,close,begin,poll,finish,popup,actions,refreshSeed,setSeedExtension};
+  return {clearViewer,restoreViewer,update,refresh,close,begin,poll,finish,popup,actions,refreshSeed,setSeedExtension};
 }

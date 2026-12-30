@@ -44,6 +44,8 @@ def entry(name):
     item = CATALOG[name]
     folder = item["folder"]
     prefix = ("numz/SeedVR2_comfyUI" if folder == "seedvr2" else "Comfy-Org/MiniMax-H3")
+    if folder == "text_encoders" and name == "qwen3vl_4b_fp8_scaled.safetensors":
+        prefix = "Comfy-Org/Qwen3-VL"
     relative = name if folder == "seedvr2" else folder + "/" + name
     pattern = r"https://huggingface\.co/" + prefix + r"/resolve/[0-9a-f]{40}/" + re.escape(relative)
     if (folder not in {"seedvr2","diffusion_models","loras","vae","text_encoders"}
@@ -360,7 +362,7 @@ class Transfer:
 LIVE = {"running","checking","paused","retrying","cancelling"}
 
 
-def local(request):
+def local(request, marker="downloads"):
     try:
         if not ipaddress.ip_address(request.remote).is_loopback:
             return False
@@ -370,7 +372,7 @@ def local(request):
         origin = request.headers.get("Origin")
         if origin and urlsplit(origin).netloc.lower() != request.host.lower():
             return False
-        return (request.headers.get("X-Director") == "downloads"
+        return (request.headers.get("X-Director") == marker
                 and not request.headers.get("Forwarded") and not request.headers.get("X-Forwarded-For"))
     except (TypeError,ValueError):
         return False

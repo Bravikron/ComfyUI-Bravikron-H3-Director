@@ -1,4 +1,4 @@
-# Bravikron H3 Director · 0.12.1 beta
+# Bravikron H3 Director · 0.13.0 beta
 
 **Director is free and always will be.**
 
@@ -101,6 +101,14 @@ A man opens the door and looks at the camera. [line] He waves us inside.
 For the last example, enter `Come on in!` in **Dialogue (optional)**. Click **+ [line]** to place the dialogue at the cursor. Without `[line]`, the dialogue goes at the end. Leave **Dialogue (optional)** and **Background sound (optional)** empty for a quiet clip when you have no recording. Director asks for no speech. In our tests, the clips were nearly silent with no random talking.
 
 ## More ways to make a clip
+
+**Write with AI.** Enter an idea in any language, click **Write**, edit the English description and click **Use**. **Undo** restores your previous Action. **Try again** changes the seed. Edit or restore the instructions under **Advanced**. Director sends the first and last photos to vision models. Text-only models get just the instructions and idea.
+
+The default is Qwen3-VL 4B through ComfyUI Generate Text. Download the optional model in **Models**. When using ComfyUI locally you can also choose a local Ollama (127.0.0.1:11434) or LM Studio (127.0.0.1:1234) model. Director requests model unloading after writing. No API key is needed.
+
+**Testing note:** We tested Ollama and LM Studio with simulated API responses only. We have not tested either integration against a running local server.
+
+An Action with all three H3 headings (`integrated_multimodal_description`, `overall_soundscape`, `non_diegetic_music`) goes directly to H3. Dialogue and Background sound fields are ignored in this case.
 
 **Connected text.** Connect a text output to Director’s **prompt** input on the main graph. Open Director and click **Get text** beside **Action** when the ComfyUI queue is empty. Only the connected text chain runs. **Cancel** stops this request. ComfyUI may reuse cached text, so change the seed in the LLM node for a new variation.
 
@@ -234,6 +242,12 @@ Each size shows its resolution and megapixels. Open Custom size to enter width a
 **Still untested by us** — XL, Expert and Full AI upscaling.
 
 ## Changelog
+
+### 0.13.0
+
+- Write with AI, complete H3 prompts and an optional 8-step shortcut for turbo models.
+- New clip clears the viewer. Undo restores the previous clip. Active renders keep their progress.
+- Recent clips shows resolution, duration and available render times. Director remembers new execution times in this browser.
 
 ### 0.12.1
 

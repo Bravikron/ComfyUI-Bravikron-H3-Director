@@ -72,7 +72,8 @@ with sync_playwright() as pw:
       node.addWidget = (_,label,value,show) => { window.showDirector = show; show(); };
       const key = name+".v1./.draft";
       localStorage.setItem(key.replace(".draft",".presets"),JSON.stringify([["Legacy",
-        {seconds:14,gpu:24,expert:{width:640,height:960}}]]));
+        {seconds:14,gpu:24,expert:{width:640,height:960}}],
+        ["Trigger",{loras:[{trigger:"key_style",file:"style.safetensors",enabled:true,strength:1}]}]]));
       localStorage.setItem(key,JSON.stringify({seconds:14,gpu:24,loras:["a","b"].map(trigger =>
         ({trigger,file:"",enabled:true,strength:1}))}));
       node.onNodeCreated();
@@ -323,6 +324,9 @@ with sync_playwright() as pw:
       showDirector();
     }""")
     wait("ui.querySelector('footer').textContent === " + json.dumps(labels["running"]))
+    run("ui.querySelector('.newClip').click()")
+    assert run("!ui.querySelector('.meter').hidden && !ui.querySelector('.empty').hidden")
+    run("ui.querySelector('.clearNotice button').click()")
     run("drag('main .photo',['p'])")
     wait("draft().photo.endsWith('10.png')")
     run("drag('.last',['p'])")
@@ -350,6 +354,7 @@ with sync_playwright() as pw:
       api.fetchApi = async (path,opts) => {
         if (path.endsWith('/clips')) return Response.json({seed:{},items:[
           {file:'long.mp4',settings:saved,revision:'1',time:1}]});
+        if (path.endsWith('/downloads')) return Response.json({items:[],extension:false});
         if (path.endsWith('/last-frame')) return new Response(files.p);
         if (path==='/upload/image') return Response.json({name:'continued.png'});
         if (path.startsWith('/models/')) return Response.json(['model.safetensors']);
@@ -383,5 +388,80 @@ with sync_playwright() as pw:
     assert run("renderJob.prompt[10].inputs.length") == 294
     assert page.locator("pre").text_content().startswith(labels["memoryError"])
     print("Long Continue, non-blocking Make and memory guidance OK")
+    run("""async () => {
+      const {api} = await import('/scripts/api.js');
+      const old = api.fetchApi;
+      window.submissions = [];
+      api.fetchApi = async (path,opts) => {
+        if (path.endsWith('/writer')) return Response.json([
+          {provider:'ComfyUI',name:'qwen_3_4b.safetensors',vision:false},
+          {provider:'ComfyUI',name:'qwen3vl_4b_fp8_scaled.safetensors',vision:true}]);
+        if (path==='/prompt') submissions.push(JSON.parse(opts.body).prompt);
+        if (path.startsWith('/history/')) return Response.json({[path.slice(9)]:{
+          outputs:{writer:{director_action:['Generated '+submissions.length]}}}});
+        return old(path,opts);
+      };
+      window.clickButton = name => [...ui.querySelectorAll('button')].find(
+        b=>b.textContent===name && b.getClientRects().length).click();
+      window.w = ui.querySelector('.writer');
+      clickButton('Write with AI');
+    }""")
+    wait("w.querySelector('select').selectedIndex===1")
+    run("""() => {
+      const area=w.querySelector('textarea');
+      area.value='A woman passes a book.'; area.oninput();
+      clickButton('Write');
+    }""")
+    wait("w.querySelectorAll('textarea')[2].value==='Generated 1'")
+    assert run("submissions[0].first.inputs.image.endsWith('continued.png')")
+    run("clickButton('Try again')")
+    wait("w.querySelectorAll('textarea')[2].value==='Generated 2'")
+    assert run("submissions[0].writer.inputs.seed!==submissions[1].writer.inputs.seed")
+    run("w.querySelectorAll('textarea')[2].value='Edited';clickButton('Use')")
+    assert run("draft().action==='Edited'")
+    run("clickButton('Undo')")
+    assert run("draft().action==='Walk.'")
+    run("clickButton('Write with AI')")
+    wait("w.querySelector('select').selectedIndex===1")
+    run("const model=w.querySelector('select');model.selectedIndex=0;model.onchange()")
+    assert run("w.querySelector('.hint').textContent.includes('Text only')")
+    run("w.querySelector('.tools button:last-child').click()")
+    assert run("draft().action==='Walk.' && !w.open")
+    run("ui.querySelector('.newClip').click()")
+    assert run("""ui.querySelector('aside video').hidden && ui.querySelector('.controls').hidden &&
+      ui.querySelector('.meter').hidden && !ui.querySelector('.previous').textContent &&
+      ui.querySelector('.rail button') && !ui.querySelector('.empty').hidden""")
+    run("ui.querySelector('.clearNotice button').click()")
+    assert run("!ui.querySelector('aside video').hidden && draft().action==='Walk.'")
+    run("""() => {
+      const area=ui.querySelector('textarea');
+      area.value='integrated_multimodal_description: Waves. overall_soundscape: Sea. non_diegetic_music: N/A';
+      area.oninput();
+      const speech=ui.querySelectorAll('main section textarea')[1];
+      speech.value='Test.';speech.oninput();
+      const unet=ui.querySelector('select:has(option[value="model.safetensors"])');
+      unet.add(new Option('Turbo','H3-TURBO.safetensors'));
+      unet.value='H3-TURBO.safetensors'; unet.onchange();
+    }""")
+    assert run("ui.querySelector('textarea').parentElement.nextElementSibling.innerText.includes('will be ignored')")
+    page.get_by_role("button", name=labels["quality"], exact=True).first.click()
+    page.get_by_role("button", name="Use 8 steps", exact=True).click()
+    assert run("draft().expert.steps===8")
+    run("""() => {
+      ui.querySelector('.presets input').value='Trigger';
+      ui.querySelectorAll('.presets button')[1].click();
+      const area=ui.querySelector('textarea');
+      window.note=area.parentElement.nextElementSibling;
+      window.original=area.value.replace('Waves.', '[Shot 1] Waves.');
+      area.value=original;area.oninput();
+    }""")
+    assert run("draft().action===original && note.textContent.includes('Missing LoRA trigger: key_style')")
+    run("ui.querySelector('.adapter input[type=checkbox]').click()")
+    assert run("!note.querySelector('button') && draft().action===original")
+    run("ui.querySelector('.adapter input[type=checkbox]').click()")
+    run("note.querySelector('button').click()")
+    assert run("draft().action===original.replace('[Shot 1]', '[Shot 1] key_style,') && !note.querySelector('button')")
+    assert run("note.textContent.includes('will be ignored')")
+    print("Writer, retry, edit, Undo, cancel, New clip, progress, ready prompt, LoRA Add and turbo OK")
     browser.close()
     print("Director file drops, validation, busy guard, row order and pickers OK")

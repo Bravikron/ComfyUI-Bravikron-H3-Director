@@ -8,7 +8,9 @@ from uuid import UUID
 from aiohttp import web
 import folder_paths
 from server import PromptServer
-from . import director_media, director_downloads
+from . import director_media, director_downloads, director_local
+
+from .director_writer import BravikronH3Writer
 
 WEB_DIRECTORY = "./web"
 TEXT = json.loads((Path(__file__).parent / "web/en.json").read_text(encoding="utf-8"))
@@ -69,8 +71,8 @@ class BravikronH3Director:
         return {"ui": {"director_file": [clip.name]}, "result": ()}
 
 
-NODE_CLASS_MAPPINGS = {"BravikronH3Director": BravikronH3Director}
-NODE_DISPLAY_NAME_MAPPINGS = {"BravikronH3Director": TEXT["title"]}
+NODE_CLASS_MAPPINGS = {"BravikronH3Director": BravikronH3Director, "BravikronH3Writer": BravikronH3Writer}
+NODE_DISPLAY_NAME_MAPPINGS = {"BravikronH3Director": TEXT["title"], "BravikronH3Writer": "Director · Write with AI"}
 
 
 
