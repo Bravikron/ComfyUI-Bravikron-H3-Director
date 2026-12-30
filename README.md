@@ -1,4 +1,6 @@
-# Bravikron H3 Director · 0.12.0 beta
+# Bravikron H3 Director · 0.12.1 beta
+
+**Director is free and always will be.**
 
 Use **ComfyUI 0.48.2** (the version we tested) or a newer version with built-in MiniMax H3 support. Allow about **39 GB of free disk space** for the models, or **43 GB with SeedVR2**. Leave extra room for your clips.
 
@@ -181,12 +183,14 @@ The MP4 may contain your prompt, workflow, settings and file references, so befo
 
 ## What we tested
 
-We used the same card for these tests. The tasks, sizes and lengths vary, so the times are not directly comparable.
+We ran the tests in this table on an RTX 5060 Ti with 16 GB of VRAM. Each 10-second result is from one run.
 
 | Task | Time |
 | --- | --- |
 | Pika, text only, 9:16 Medium, 5 s | 152 s |
 | Pika, first and last frame, 16:9 Medium, 7 s, with dialogue | 298 s |
+| Pika, Medium (0.59 MP), 10 s (243 frames) | 7 min 46 s |
+| Pika, Large (1.03 MP), 10 s (243 frames) | 20 min 27 s |
 | Variations, 2 clips, Pika, text only, 9:16 Medium, 5 s each | 156 s and 139 s |
 | Pika, text only, 9:16 Medium, 5 s with one H3 style LoRA at strength 1.1 and a trigger word | 156 s |
 | Quick upscale with all other custom nodes disabled | 3 s |
@@ -199,6 +203,15 @@ We used the same card for these tests. The tasks, sizes and lengths vary, so the
 We disabled all other custom nodes for the style LoRA test and the 3 s Quick upscale test. We saw no slowdown with that LoRA.
 
 Both Pika variations appeared in the queue and in Recent clips in order. We saw no visible joins in the Balanced test. We also downloaded a model and saw **Ready to use** without restarting ComfyUI.
+
+### RTX 5090 community test
+
+A Director user tested the turbo8 model at 1216 × 672 with 345 frames and both a first and a last photo. We share these results with their permission. They ran each setting once.
+
+| Steps | Time |
+| --- | --- |
+| 20 | 536 s |
+| 8 | 227 s |
 
 ### Lower GPU memory simulation
 
@@ -214,11 +227,17 @@ All three runs produced identical pictures. We used `--vram-headroom` to leave m
 
 In **More → Your GPU**, the 8 GB and 12 GB profiles offer the same sizes and lengths as 16 GB. Choosing a profile does not set a memory limit.
 
-With a 24 GB or 32 GB+ profile, open More and look for Extra options. Click XL again to return to Large. Click the selected 10 s, 12 s or 14 s again to return to 7 s.
+Every GPU profile supports 73 to 345 frames. Choose 3, 5, 7 or 10 seconds, or enter a duration up to 14.375 seconds. Director rounds to the nearest supported frame count at 24 fps and shows the actual duration. For example, 10 seconds gives 243 frames (10.125 s). Longer clips may need more memory, especially on 8, 12 and 16 GB cards. If memory runs out, reduce the length or size.
 
-**Still untested by us** — Cards with 24 GB or more, XL, Expert and Full AI upscaling.
+Each size shows its resolution and megapixels. Open Custom size to enter width and height in pixels. Choose a size preset to clear the custom dimensions. On 24 GB or 32 GB+ profiles, More also offers XL and shortcuts for 12 and 14 seconds.
+
+**Still untested by us** — XL, Expert and Full AI upscaling.
 
 ## Changelog
+
+### 0.12.1
+
+Choose longer clips on every GPU profile, enter seconds or custom dimensions, and check the actual frame count and duration before rendering.
 
 ### 0.12.0
 

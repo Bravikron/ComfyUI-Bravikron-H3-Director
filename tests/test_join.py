@@ -47,14 +47,15 @@ class TestJoin(unittest.TestCase):
         return path
 
     def make(self, name, parent=None, *, offset=0, x=0, sound=True, fps=24, width=160,
-             noise=False, pan=False):
+             noise=False, pan=False, frames=None):
+        frames = frames or fps
         path = self.root / (name + ".mp4")
         with av.open(str(path), "w") as out:
             v = media.video_track(out, width, 96, fps, 0)
             if sound:
                 a = out.add_stream("aac", rate=48000)
                 a.layout = "stereo"
-            for i in range(fps):
+            for i in range(frames):
                 pic = np.full((96, width, 3), 80 + offset, np.uint8)
                 pic[:, x:x+16] = 160 + offset
                 if pan:
@@ -70,9 +71,9 @@ class TestJoin(unittest.TestCase):
             for packet in v.encode(None):
                 out.mux(packet)
             if sound:
-                track = np.zeros((2, 48000), np.float32)
+                track = np.zeros((2, round(frames*48000/fps)), np.float32)
                 if noise:
-                    track[1] = np.random.default_rng(42).normal(0, 0.0004, 48000)
+                    track[1] = np.random.default_rng(42).normal(0, 0.0004, track.shape[1])
                 else:
                     track[:, 24000] = 0.9
                 join.write_audio(out, a, track, 0)
@@ -82,6 +83,24 @@ class TestJoin(unittest.TestCase):
 
     def run_join(self, clip, shorten=False):
         return media.join_clips(clip.name, str(clip.stat().st_mtime_ns), shorten)[0]
+
+    def test_long_continue_chain(self):
+        a = self.make("longA", frames=345)
+        b = self.make("longB", a.name, frames=243, sound=False)
+        c = self.make("longC", b.name, frames=294)
+        result = self.run_join(c)
+        frames = images(result)
+        self.assertEqual(len(frames), 345+243+294-2)
+        flashes = [i for i,f in enumerate(frames) if f[48,80,0] > 200]
+        self.assertEqual(flashes, [12,356,598])
+        audio = join.soundtrack(result, 0, len(frames)*2000)[0]
+        for i in (flashes[0],flashes[-1]):
+            pos = i*2000
+            self.assertEqual(np.argmax(abs(audio[pos-2000:pos+2000])), 2000)
+        self.assertLess(np.max(abs(audio[346*2000:585*2000])), 0.001)
+        with av.open(str(result)) as container:
+            video, sound = container.streams.video[0], container.streams.audio[0]
+            self.assertLessEqual(abs(video.duration*video.time_base - sound.duration*sound.time_base), 1/join.RATE)
 
     def test_pause_no_cut(self):
         for case, options in (("background", {"noise":True}), ("pan", {"pan":True, "sound":False})):

@@ -21,13 +21,24 @@ const samplers = ["res_multistep","lcm","euler","euler_ancestral","heun","dpmpp_
 const schedulers = ["simple","beta","normal","karras","exponential","sgm_uniform","ddim_uniform"];
 const clamp = (x,lo,hi) => Math.min(hi,Math.max(lo,x));
 const snap = n => 32 * Math.round(clamp(n,320,1344)/32);
-const frameLimit = gpu => gpu >= 24 ? 345 : 175;
+export const maxSeconds = 345/24;
+export const supportedFrames = frames => clamp(Math.round((frames-5)/17)*17+5,73,345);
+export const memoryWarning = s => s.gpu <= 16 && (s.expert?.length != null ? s.length/s.fps : s.seconds) > 7;
+export function restoreTiming(saved) {
+  if (!saved) return {};
+  const expert = {...saved.expert};
+  // Previously the 14 s preset rounded up. Clip records also carry the rendered count.
+  const length = saved.length ?? (saved.seconds === 14 && !saved.nearestFrames ? 345 : null);
+  if (length != null && expert.length == null && length !== supportedFrames(saved.seconds*24))
+    expert.length = length;
+  return {...saved,expert,nearestFrames:true};
+}
 const fields = ["steps","sampler","scheduler","shift_video","shift_audio","width","height","length"];
 
 function defaults(d) {
   const idx = ["small","medium","large","xl"].indexOf(d.size);
   const [width,height] = d.gpu >= 24 && idx >= 2 ? high[d.format][idx-2] : sizes[d.format][Math.min(2,idx)];
-  const length = Math.min(frameLimit(d.gpu),Math.ceil((d.seconds*24-5)/17)*17+5);
+  const length = supportedFrames(d.seconds*24);
   return {...modes[d.mode],width,height,length,shift_video:12,shift_audio:3};
 }
 
@@ -48,7 +59,7 @@ export function settings(d) {
     config.width = Math.min(w,Math.floor(h*7/96)*32);
     config.height = Math.min(h,Math.floor(w*7/96)*32);
   }
-  config.length = clamp(Math.round((config.length-5)/17)*17+5,73,frameLimit(d.gpu));
+  config.length = supportedFrames(config.length);
   config.steps = clamp(Math.round(config.steps),1,100);
   for (const key of ["shift_video","shift_audio"])
     config[key] = Math.round(clamp(config[key],0.01,100)*100)/100;
@@ -64,7 +75,7 @@ const frameAt = seconds => Math.round(seconds * 24);
 export const byTime = (a,b) => a.time - b.time;
 
 export function nextMoment(s) {
-  const end = s.expert?.length != null ? (s.length-1)/24 : s.seconds;
+  const end = (s.length-1)/s.fps;
   const times = s.timedPhotos.map(p => p.time).filter(n => n > 0 && n < end).sort((a,b)=>a-b);
   let start = 0, gap = 0, middle = 0;
   for (const stop of [...times,end]) {
@@ -121,7 +132,22 @@ export function cleanClipName(value) {
   return name;
 }
 
-export function profileControls({t,more,draft,el,request,render,save,read,write}) {
+export function dimensions({width,height}) {
+  return width+"×"+height+" · "+(width*height/1e6).toFixed(2)+" MP";
+}
+
+export function syncChoice(button,draft,key,value,t) {
+  const e = draft.expert;
+  const override = key === "size" ? e.width || e.height : key === "seconds" && e.length;
+  button.setAttribute("aria-pressed",String(!override && draft[key] === value));
+  if (key === "size") {
+    const pixels = dimensions(defaults({...draft,size:value}));
+    button.textContent = t[value]+(value === "xl" ? " · " : "\n")+pixels;
+    button.setAttribute("aria-label",t[value]+" · "+pixels);
+  }
+}
+
+export function profileControls({t,more,custom,draft,el,request,render,save,read,write}) {
   const pane = el(more,"div","","profile");
   more.querySelector("summary").after(pane);
   let detected = 0;
@@ -134,7 +160,7 @@ export function profileControls({t,more,draft,el,request,render,save,read,write}
       const button = el(parent,"button",labels(value));
       button.onclick = () => choose(field,value);
       const key = field === "extended" ? (value === "xl" ? "size" : "seconds") : field;
-      buttons.push(() => button.setAttribute("aria-pressed",String(draft[key] === value)));
+      buttons.push(() => syncChoice(button,draft,key,value,t));
     }
     return parent;
   }
@@ -142,14 +168,15 @@ export function profileControls({t,more,draft,el,request,render,save,read,write}
   const suggestion = el(pane,"div","","hint");
   const simulation = el(pane,"div",t.simulation,"hint");
   row("variations",[1,2,4],String);
-  const expanded = row("extended",["xl",10,12,14],n => n === "xl" ? t.xl : n+t.unit);
+  const expanded = row("extended",["xl",12,14],n => n === "xl" ? t.xl : n+t.unit);
   const warm = el(pane,"div",t.warm,"hint");
   const expert = el(pane,"details");
   el(expert,"summary",t.expert);
   const grid = el(expert,"div","","expertGrid");
   const inputs = {};
   for (const name of fields) {
-    const label = el(grid,"label",t["field_"+name]);
+    const dimension = name === "width" || name === "height";
+    const label = el(dimension ? custom : grid,"label",t["field_"+name]);
     label.title = t["tip_"+name];
     const options = name === "sampler" ? samplers : name === "scheduler" ? [...schedulers,"manual"] : null;
     const input = inputs[name] = el(label,options ? "select" : "input");
@@ -175,21 +202,26 @@ export function profileControls({t,more,draft,el,request,render,save,read,write}
         }
       }
       draft.expert[name] = actual[name];
-      note.textContent = changes.length ? t.adjusted+" "+changes.join(" · ") : "";
+      note.textContent = sizeNote.textContent = "";
+      if (changes.length) (dimension ? sizeNote : note).textContent = t.adjusted+" "+changes.join(" · ");
       save(); render();
     };
   }
   const note = el(expert,"div","","hint");
+  const sizeNote = el(custom,"div","","hint");
+  sizeNote.setAttribute("role","status");
   note.setAttribute("role","status");
   el(expert,"button",t.reset).onclick = () => {
     draft.expert = {};
-    note.textContent = "";
+    sizeNote.textContent = note.textContent = "";
     save(); render();
   };
   function choose(field,value) {
     if (field === "extended") {
       field = value === "xl" ? "size" : "seconds";
-      if (draft[field] === value) value = field === "size" ? "large" : 7;
+      const e = draft.expert;
+      if (draft[field] === value && !(field === "size" ? e.width || e.height : e.length))
+        value = field === "size" ? "large" : 7;
     }
     draft[field] = value;
     if (field === "gpu") { draft.gpuChosen = true; }
@@ -204,10 +236,8 @@ export function profileControls({t,more,draft,el,request,render,save,read,write}
     if (field === "seconds") delete e.length;
     if (field === "gpu" && value <= 16) {
       if (draft.size === "xl") draft.size = "large";
-      if (draft.seconds > 7) draft.seconds = 7;
-      if (e.length > 175) e.length = 175;
     }
-    note.textContent = "";
+    sizeNote.textContent = note.textContent = "";
     save(); render();
   }
   function sync(s) {
@@ -240,6 +270,7 @@ export function profileControls({t,more,draft,el,request,render,save,read,write}
     }
   }
   function confirmLoad(s) {
+    if (memoryWarning(s)) return true;
     const budget = Math.min(s.gpu,detected ? Math.round(detected) : s.gpu);
     const pixels = s.width*s.height;
     const cost = pixels*s.length;

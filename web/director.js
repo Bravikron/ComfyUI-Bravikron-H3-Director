@@ -1,5 +1,6 @@
 import { createDownloads } from "./downloads.js";
-import { sizes, modes, settings, profileControls, graph, cleanClipName, byTime, nextMoment, checkMoments } from "./profiles.js";
+import { sizes, modes, settings, profileControls, graph, cleanClipName, byTime, nextMoment, checkMoments,
+  dimensions, syncChoice, maxSeconds, memoryWarning, restoreTiming } from "./profiles.js";
 import { createLibrary } from "./library.js";
 import { getText, cancelText } from "./get_text.js";
 import { app } from "../../scripts/app.js";
@@ -154,7 +155,7 @@ function director(t) {
   const key = type + ".v1." + location.pathname;
   const read = name => JSON.parse(localStorage.getItem(key+name) || "null");
   const write = (name,value) => localStorage.setItem(key+name,JSON.stringify(value));
-  const blankClip = () => ({clipName:"",photo:"",continuedFrom:null,mode:"pika",format:"9:16",size:"medium",seconds:5,
+  const blankClip = () => ({clipName:"",photo:"",continuedFrom:null,mode:"pika",format:"9:16",size:"medium",seconds:5,nearestFrames:true,
     lastPhoto:"",same:false,timedPhotos:[],action:"",speech:"",background:"",recording:null,variations:1,expert:{},loras:[],seed:newSeed(),locked:false});
   // Display names stay in this window. Only neutral names enter saved drafts and jobs.
   const audioNames = new Map();
@@ -164,7 +165,7 @@ function director(t) {
     const ext = file.match(/\.(wav|mp3|m4a|flac)$/i)?.[0].toLowerCase() || "";
     return {file,name:"audio"+ext,duration};
   }
-  const draft = {gpu:16,...blankClip(),...read(".draft")};
+  const draft = {gpu:16,...blankClip(),...restoreTiming(read(".draft"))};
   draft.recording = neutralRecording(draft.recording);
   const save = () => write(".draft",draft);
   const ending = el(left,"details","","ending");
@@ -299,16 +300,38 @@ function director(t) {
     for (const value of values) {
       const button = el(row,"button",field === "seconds" ? value+t.unit : t[value] || value);
       button.onclick = () => profile.choose(field,value);
-      choices.push(() => button.setAttribute("aria-pressed",String(draft[field] === value)));
+      choices.push(() => syncChoice(button,draft,field,value,t));
     }
+    return row;
   }
   group("mode",Object.keys(modes));
   const modeHint = el(right,"div","","hint");
   compact.before(modeHint);
   modeHint.setAttribute("aria-live","polite");
   group("format",Object.keys(sizes));
-  group("size",["small","medium","large"]);
-  group("seconds",[3,5,7]);
+  const sizeRow = group("size",["small","medium","large"]);
+  sizeRow.classList.add("sizes");
+  const customBox = el(sizeRow,"details","","customSize");
+  const customTitle = el(customBox,"summary",t.customSize);
+  const custom = el(customBox,"div","","expertGrid");
+  const lengthRow = group("seconds",[3,5,7,10]);
+  lengthRow.classList.add("duration");
+  const secondsInput = el(lengthRow,"input");
+  secondsInput.type = "number";
+  secondsInput.step = "any";
+  secondsInput.min = "3";
+  secondsInput.max = maxSeconds;
+  secondsInput.setAttribute("aria-label",t.enterSeconds);
+  secondsInput.title = t.enterSeconds;
+  secondsInput.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); secondsInput.blur(); } };
+  secondsInput.oninput = () => {
+    const n = secondsInput.valueAsNumber;
+    if (Number.isFinite(n)) profile.choose("seconds",Math.max(3,Math.min(maxSeconds,n)));
+  };
+  secondsInput.onblur = () => render();
+  const actualTime = el(lengthRow,"output");
+  const memoryNote = el(lengthRow,"div",t.longClip,"hint");
+  memoryNote.setAttribute("role","status");
   const areas = {};
   for (const name of ["action","speech","background"]) {
     const area = el(el(right,"label",t[name]),"textarea");
@@ -428,7 +451,7 @@ function director(t) {
     const messages = [];
     if (diff > 0.0005) {
       messages.push(t.recordingTrim.replace("{time}",duration.toFixed(3)));
-      const choices = s.gpu >= 24 ? [3,5,7,10,12,14] : [3,5,7];
+      const choices = [3,5,7,10,12,14,maxSeconds];
       const longer = choices.filter(seconds => settings({...draft,seconds,expert:{}}).length > s.length);
       const option = longer.find(seconds => settings({...draft,seconds,expert:{}}).length/s.fps >= r.duration) ?? longer.at(-1);
       if (option) messages.push(t.recordingLonger.replace("{time}",option));
@@ -439,7 +462,6 @@ function director(t) {
   player.onerror = () => {
     if (draft.recording && player.error) audioError.textContent = missingAudio(draft.recording);
   };
-  player.onloadedmetadata = () => { audioError.textContent = ""; };
   addAudio.onclick = () => audioPicker.click();
   removeAudio.onclick = () => { draft.recording = null; save(); render(); };
   audioPicker.onchange = () => {
@@ -523,7 +545,7 @@ function director(t) {
     if (!name) return presetName.focus();
     if (presets.has(name) && !window.confirm(t.overwrite)) return;
     const {mode,format,size,seconds,loras,gpu,variations,expert} = draft;
-    presets.set(name,structuredClone({mode,format,size,seconds,loras,gpu,variations,expert}));
+    presets.set(name,structuredClone({mode,format,size,seconds,nearestFrames:true,loras,gpu,variations,expert}));
     write(".presets",[...presets]);
     listPresets();
     presetList.value = name;
@@ -531,7 +553,7 @@ function director(t) {
   el(presetBar,"button",t.loadPreset).onclick = () => {
     const name = presetName.value.trim();
     if (!presets.has(name)) { presetList.focus(); return; }
-    Object.assign(draft,{gpu:16,variations:1,expert:{}},structuredClone(presets.get(name)),{gpuChosen:true});
+    Object.assign(draft,{gpu:16,variations:1,expert:{}},restoreTiming(structuredClone(presets.get(name))),{gpuChosen:true});
     save(); drawRows(); render();
   };
 
@@ -771,7 +793,7 @@ function director(t) {
   }
   window.addEventListener("resize",resizeAction);
   css.addEventListener("load",resizeAction);
-  const profile = profileControls({t,more,draft,el,request,render,save,read,write});
+  const profile = profileControls({t,more,custom,draft,el,request,render,save,read,write});
   const details = el(more,"details");
   el(details,"summary",t.models);
   const fields = el(details,"div");
@@ -779,12 +801,15 @@ function director(t) {
   function original(saved) {
     // Earlier files used fixed dimensions and did not store the control names.
     const {steps,sampler,scheduler,sigmas,id,lastFrame,width,height,length,fps,crop,
-      shift_video,shift_audio,groupId,variation,...values} = structuredClone(saved);
+      shift_video,shift_audio,groupId,variation,...values} = restoreTiming(structuredClone(saved));
     values.recording = neutralRecording(values.recording);
     const seconds = values.seconds ?? [3,5,7].reduce((a,b) =>
       Math.abs(length-b*24)<Math.abs(length-a*24) ? b : a);
-    return {format:"9:16",size:"small",lastPhoto:lastFrame || "",same:false,timedPhotos:[],
+    const restored = {format:"9:16",size:"small",lastPhoto:lastFrame || "",same:false,timedPhotos:[],
       gpu:16,variations:1,expert:{},locked:false,loras:[],speech:"",background:"",recording:null,...values,seconds};
+    if ((!values.size || !values.format) && width && height)
+      Object.assign(restored.expert,{width,height});
+    return restored;
   }
   async function restore(saved) {
     firstError.textContent = lastError.textContent = momentError.textContent = "";
@@ -821,7 +846,9 @@ function director(t) {
   link.href = "https://bravikron.com";
   link.target = "_blank";
   link.rel = "noopener noreferrer";
-  const fail = e => { error.textContent = t.error + "\n" + e.message; };
+  const explainError = message => /out of memory|outofmemory|memoryerror|\boom\b|allocation on device|cannot allocate memory|not enough memory/i.test(message)
+    ? t.memoryError+"\n"+message : message;
+  const fail = e => { error.textContent = t.error + "\n" + explainError(e.message); };
   const selects = {};
   const downloads = createDownloads({ui,el,t,models,fields,selects,library,reload:async files=>{
     for (const [field,[,file]] of Object.entries(models)) {
@@ -879,6 +906,11 @@ function director(t) {
     modeHint.textContent = t.modeHints[draft.mode];
     const s = settings(draft);
     profile.sync(s);
+    customTitle.textContent = t.customSize+(draft.expert.width || draft.expert.height ? " · "+dimensions(s) : "");
+    if (ui.activeElement !== secondsInput)
+      secondsInput.value = draft.expert.length != null ? +(s.length/s.fps).toFixed(3) : draft.seconds;
+    actualTime.textContent = (s.length/s.fps).toFixed(3)+t.unit+" · "+s.length+t.frames;
+    memoryNote.hidden = !memoryWarning(s);
     syncRecording(s);
     for (const button of [photo,last]) button.style.aspectRatio = s.width+" / "+s.height;
     info.textContent = s.width+" × "+s.height+" · "+s.steps+t.steps+" · "+s.length+t.frames;
@@ -1096,6 +1128,7 @@ function director(t) {
     library.begin(entry.id);
   }
   function finish(message,problem="",file,messages) {
+    problem = explainError(problem);
     library.finish(file,messages);
     const jobId = job;
     const group = read(".batch") || [];

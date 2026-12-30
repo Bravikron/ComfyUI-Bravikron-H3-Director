@@ -45,6 +45,8 @@ def route(req):
     if name.startswith("/extensions/director/"):
         return req.fulfill(path=WEB / Path(name).name)
     if name == "/view":
+        if "continued.png" in req.request.url:
+            return req.fulfill(path=WEB / "director.png", content_type="image/png")
         return req.fulfill(body=wav.getvalue(), content_type="audio/wav")
     req.abort()
 
@@ -69,7 +71,9 @@ with sync_playwright() as pw:
       const node = window.launcher = new Node();
       node.addWidget = (_,label,value,show) => { window.showDirector = show; show(); };
       const key = name+".v1./.draft";
-      localStorage.setItem(key,JSON.stringify({loras:["a","b"].map(trigger =>
+      localStorage.setItem(key.replace(".draft",".presets"),JSON.stringify([["Legacy",
+        {seconds:14,gpu:24,expert:{width:640,height:960}}]]));
+      localStorage.setItem(key,JSON.stringify({seconds:14,gpu:24,loras:["a","b"].map(trigger =>
         ({trigger,file:"",enabled:true,strength:1}))}));
       node.onNodeCreated();
       window.draft = () => JSON.parse(localStorage.getItem(key));
@@ -93,6 +97,40 @@ with sync_playwright() as pw:
     wait = page.wait_for_function
     run = page.evaluate
     wait("!ui.querySelector('main .photo').disabled")
+    duration = page.locator(".duration output")
+    assert duration.text_content() == "14.375 s · 345 frames"
+    run("ui.querySelector('.duration button').click()")
+    assert duration.text_content() == "3.042 s · 73 frames"
+    run("""() => {
+      ui.querySelector('.presets input').value='Legacy';
+      ui.querySelectorAll('.presets button')[1].click();
+    }""")
+    assert duration.text_content() == "14.375 s · 345 frames"
+    assert "640×960" in page.locator(".customSize summary").text_content()
+    run("ui.querySelectorAll('.profile .row button')[1].click()")
+    assert run("draft().gpu===12 && draft().expert.length===345")
+    page.locator(".sizes > button").nth(1).click()
+    assert page.locator(".sizes > button").nth(1).get_attribute("aria-label") == "Medium · 576×1024 · 0.59 MP"
+    page.locator(".customSize summary").click()
+    for i, value in enumerate(["640","960"]):
+        field = page.locator(".customSize input").nth(i)
+        field.fill(value)
+        field.press("Enter")
+    assert run("draft().expert.width===640 && draft().expert.height===960")
+    page.locator(".duration button").last.click()
+    assert duration.text_content() == "10.125 s · 243 frames"
+    assert page.locator(".duration .hint").is_visible()
+    assert page.locator("header .primary").is_enabled()
+    field = page.locator(".duration input")
+    for seconds, actual in [("8","8.000 s · 192 frames"),("12","12.250 s · 294 frames"),
+                            ("15","14.375 s · 345 frames"),("4","3.750 s · 90 frames")]:
+        field.fill(seconds)
+        field.press("Enter")
+        assert duration.text_content() == actual
+    assert not page.locator(".duration .hint").is_visible()
+    page.locator(".duration button").nth(1).click()
+    page.locator(".sizes > button").nth(1).click()
+    print("Legacy preset and draft, 12 GB duration and custom size OK")
     assert run("ui.querySelector('.textTools').hidden")
     run("""async () => {
       const {app} = await import('/scripts/app.js');
@@ -245,6 +283,8 @@ with sync_playwright() as pw:
     wait("draft().recording?.file.endsWith('5.wav')")
     run("drag('.recording audio',['bad'])")
     wait("ui.querySelector('.recording small').textContent.length > 0")
+    run("ui.querySelector('.recording audio').dispatchEvent(new Event('loadedmetadata'))")
+    assert page.locator(".recording small").text_content() == labels["recordingTypes"]
     assert run("draft().recording.file.endsWith('5.wav')")
     run("drag('.track span',['a'])")
     wait("draft().recording.file.endsWith('6.wav')")
@@ -301,5 +341,47 @@ with sync_playwright() as pw:
     wait("draft().lastPhoto.endsWith('14.png')")
     assert run("draft()") == {**before, "lastPhoto":"H3Director/14.png"}
     assert run("uploads.length===14 && !leaks")
+    # Restore a long clip and exercise Continue, then make an offline submission.
+    run("""async () => {
+      const {api} = await import('/scripts/api.js');
+      window.hold=false;
+      const saved = {...draft(),seconds:12,length:294,fps:24,expert:{},width:576,height:1024,
+                     gpu:12,id:'parent',loras:[],photo:'old.png'};
+      api.fetchApi = async (path,opts) => {
+        if (path.endsWith('/clips')) return Response.json({seed:{},items:[
+          {file:'long.mp4',settings:saved,revision:'1',time:1}]});
+        if (path.endsWith('/last-frame')) return new Response(files.p);
+        if (path==='/upload/image') return Response.json({name:'continued.png'});
+        if (path.startsWith('/models/')) return Response.json(['model.safetensors']);
+        if (path==='/queue') return Response.json({queue_running:[],queue_pending:[]});
+        if (path==='/prompt') {
+          window.renderJob=JSON.parse(opts.body);
+          return Response.json({prompt_id:renderJob.prompt_id});
+        }
+        if (path.startsWith('/history/')) return Response.json({[path.slice(9)]:{
+          status:{messages:[['execution_error',{exception_type:'torch.OutOfMemoryError',
+            exception_message:'CUDA out of memory'}]]}}});
+        return Response.json([]);
+      };
+      showDirector();
+    }""")
+    wait("!ui.querySelector('header .primary').disabled && !!ui.querySelector('.rail button')")
+    page.get_by_role("button", name=labels["continue"], exact=True).click()
+    wait("draft().continuedFrom?.id==='parent' && !ui.querySelector('header .primary').disabled && !ui.querySelector('main .photo img').hidden")
+    assert duration.text_content() == "12.250 s · 294 frames"
+    assert run("draft().photo.endsWith('continued.png') && !draft().recording && !draft().timedPhotos.length")
+    run("""() => {
+      const action=ui.querySelector('textarea');
+      action.value='Walk.'; action.oninput();
+      for (const select of ui.querySelectorAll('select')) {
+        if (select.options[1]?.value==='model.safetensors') select.selectedIndex=1;
+      }
+      window.accept=false;
+      ui.querySelector('header .primary').click();
+    }""")
+    wait("window.renderJob && ui.querySelector('pre').textContent.includes('CUDA')")
+    assert run("renderJob.prompt[10].inputs.length") == 294
+    assert page.locator("pre").text_content().startswith(labels["memoryError"])
+    print("Long Continue, non-blocking Make and memory guidance OK")
     browser.close()
     print("Director file drops, validation, busy guard, row order and pickers OK")
