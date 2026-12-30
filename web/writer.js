@@ -59,7 +59,15 @@ export function createWriter({ui,el,t,action,read,write,uuid,current,models}) {
     use.hidden = result.parentElement.hidden = !generated;
     use.disabled = waiting || !result.value.trim();
   }
-  idea.oninput = select.onchange = result.oninput = sync;
+  idea.oninput = result.oninput = sync;
+  select.onchange = () => {
+    const row = rows[select.selectedIndex];
+    if (row) {
+      write(".writerModel",{provider:row.provider,name:row.name});
+      download.hidden = true;
+    }
+    sync();
+  };
   launch.onclick = async () => {
     const request = discovery = new AbortController();
     rows = [];
@@ -76,9 +84,11 @@ export function createWriter({ui,el,t,action,read,write,uuid,current,models}) {
       if (request.signal.aborted) return;
       rows = list;
       for (const row of rows) el(select,"option",row.provider+" · "+row.name);
-      const index = rows.findIndex(r=>r.provider==="ComfyUI" && r.name.split(/[\\/]/).pop()===defaultModel);
-      download.hidden = index >= 0;
-      select.selectedIndex = index >= 0 ? index : 0;
+      const saved = read(".writerModel");
+      const preferred = rows.findIndex(r=>r.provider===saved?.provider && r.name===saved?.name);
+      const fallback = rows.findIndex(r=>r.provider==="ComfyUI" && r.name.split(/[\\/]/).pop()===defaultModel);
+      download.hidden = preferred >= 0 || fallback >= 0;
+      select.selectedIndex = preferred >= 0 ? preferred : Math.max(0,fallback);
       error.textContent = "";
       sync();
     } catch (e) { if (!request.signal.aborted) error.textContent = e.message; }

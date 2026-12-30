@@ -191,9 +191,17 @@ export function profileControls({t,more,custom,draft,el,request,render,save,read
       const before = settings(draft);
       const value = options ? input.value : input.value && Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : before[name];
       const requested = {...before,[name]:value};
+      // The first dimension may have been scaled against the old second one.
+      // Recheck the intended pair, but only persist the constrained result.
+      if (dimension && pendingDimension?.expert === draft.expert && pendingDimension.name !== name)
+        requested[pendingDimension.name] = pendingDimension.value;
+      pendingDimension = null;
       draft.expert = {...draft.expert,[name]:value};
+      if (dimension) Object.assign(draft.expert,{width:requested.width,height:requested.height});
       if (name === "scheduler" && value === "manual") draft.expert.steps = 6;
       const actual = settings(draft);
+      if (dimension && actual[name] !== value)
+        pendingDimension = {expert:draft.expert,name,value};
       const changes = [];
       for (const key of fields) {
         if (requested[key] !== actual[key]) {
@@ -208,6 +216,7 @@ export function profileControls({t,more,custom,draft,el,request,render,save,read
     };
   }
   const note = el(expert,"div","","hint");
+  let pendingDimension;
   const sizeNote = el(custom,"div","","hint");
   sizeNote.setAttribute("role","status");
   note.setAttribute("role","status");
@@ -217,6 +226,7 @@ export function profileControls({t,more,custom,draft,el,request,render,save,read
     save(); render();
   };
   function choose(field,value) {
+    pendingDimension = null;
     if (field === "extended") {
       field = value === "xl" ? "size" : "seconds";
       const e = draft.expert;

@@ -321,9 +321,18 @@ function director(t) {
   group("format",Object.keys(sizes));
   const sizeRow = group("size",["small","medium","large"]);
   sizeRow.classList.add("sizes");
-  const customBox = el(sizeRow,"details","","customSize");
-  const customTitle = el(customBox,"summary",t.customSize);
-  const custom = el(customBox,"div","","expertGrid");
+  const customButton = el(sizeRow,"button",t.customSize);
+  const custom = el(sizeRow,"div","","customSize expertGrid");
+  customButton.onclick = () => {
+    if (custom.hidden) {
+      const {width,height} = settings(draft);
+      draft.expert = {...draft.expert,width,height};
+      save(); render();
+    }
+    const width = custom.querySelector("input");
+    width.focus();
+    width.select();
+  };
   const lengthRow = group("seconds",[3,5,7,10]);
   lengthRow.classList.add("duration");
   const secondsInput = el(lengthRow,"input");
@@ -956,7 +965,10 @@ function director(t) {
     modeHint.textContent = t.modeHints[draft.mode];
     const s = settings(draft);
     profile.sync(s);
-    customTitle.textContent = t.customSize+(draft.expert.width || draft.expert.height ? " · "+dimensions(s) : "");
+    const customActive = !!(draft.expert.width || draft.expert.height);
+    custom.hidden = !customActive;
+    customButton.setAttribute("aria-pressed",String(customActive));
+    customButton.textContent = t.customSize+(customActive ? "\n"+dimensions(s) : "");
     if (ui.activeElement !== secondsInput)
       secondsInput.value = draft.expert.length != null ? +(s.length/s.fps).toFixed(3) : draft.seconds;
     actualTime.textContent = (s.length/s.fps).toFixed(3)+t.unit+" · "+s.length+t.frames;

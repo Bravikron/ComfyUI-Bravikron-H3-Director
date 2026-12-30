@@ -40,10 +40,10 @@ main>div {width:260px; position:sticky; top:76px}
 .row span {font-size:13px; color:#aab8ca; margin-right:6px}
 .compact {flex-wrap:wrap; margin-top:14px; gap:9px}
 .compact .row {display:grid; grid-template-columns:repeat(3,1fr); gap:3px; flex-basis:100%; min-width:0}
-.compact .row:first-child {grid-template-columns:repeat(4,1fr)}
+.compact .row:first-child,.compact .sizes {grid-template-columns:repeat(4,1fr)}
 .compact span {grid-column:1/-1}
 .compact button {white-space:nowrap; font-size:13px; padding:7px 4px; font-weight:500; border-radius:6px}
-.compact .sizes button {white-space:pre-line; text-wrap:balance; height:100%}
+.compact .sizes button {white-space:pre-line; text-wrap:balance; height:100%; min-width:0; overflow-wrap:anywhere}
 .compact .customSize {grid-column:1/-1; margin:2px 0 0; border:0; padding:0; font-size:13px}
 .customSize .hint {grid-column:1/-1; margin:0}
 .compact .duration {grid-template-columns:repeat(4,1fr) minmax(78px,1.6fr)}

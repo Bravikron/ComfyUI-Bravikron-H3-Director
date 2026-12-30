@@ -110,7 +110,7 @@
   "large": "Large",
   "seconds": "Length (seconds)",
   "enterSeconds": "Enter seconds (3–14.375). The actual duration is shown below.",
-  "customSize": "Custom size",
+  "customSize": "Custom",
   "longClip": "Longer clips may need more GPU memory. Try a smaller size if needed.",
   "memoryError": "Not enough memory. Shorten the clip or choose a smaller size, then try again.",
   "unit": " s",

@@ -15,6 +15,7 @@ window.uploads = [];
 export const api = {
   apiURL: s => s, addEventListener() {},
   async fetchApi(path, opts) {
+    if (path.endsWith("/writer")) return Response.json(window.writerModels || []);
     if (path === "/queue") return Response.json({
       queue_running:[[1,"active",{"18":{class_type:"BravikronH3Director"}},
         {extra_pnginfo:{h3_director:{id:"active"}}}]],queue_pending:[]
@@ -63,7 +64,7 @@ with sync_playwright() as pw:
     page.on("pageerror", lambda e: print(e))
     page.route("**/*", route)
     page.goto("http://localhost/")
-    page.evaluate("""async wav => {
+    start = """async wav => {
       await import('/extensions/director/director.js');
       class Node {}
       const name = "BravikronH3Director";
@@ -94,7 +95,9 @@ with sync_playwright() as pw:
         return !ui.querySelector(selector).dispatchEvent(new DragEvent(event,
           {dataTransfer,bubbles:true,composed:true,cancelable:true}));
       };
-    }""", base64.b64encode(wav.getvalue()).decode())
+    }"""
+    audio = base64.b64encode(wav.getvalue()).decode()
+    page.evaluate(start, audio)
     wait = page.wait_for_function
     run = page.evaluate
     wait("!ui.querySelector('main .photo').disabled")
@@ -107,17 +110,27 @@ with sync_playwright() as pw:
       ui.querySelectorAll('.presets button')[1].click();
     }""")
     assert duration.text_content() == "14.375 s · 345 frames"
-    assert "640×960" in page.locator(".customSize summary").text_content()
+    sizes = page.locator(".sizes > button")
+    assert sizes.count() == 4
+    custom = sizes.nth(3)
+    assert "640×960" in custom.text_content() and custom.get_attribute("aria-pressed") == "true"
     run("ui.querySelectorAll('.profile .row button')[1].click()")
     assert run("draft().gpu===12 && draft().expert.length===345")
     page.locator(".sizes > button").nth(1).click()
     assert page.locator(".sizes > button").nth(1).get_attribute("aria-label") == "Medium · 576×1024 · 0.59 MP"
-    page.locator(".customSize summary").click()
-    for i, value in enumerate(["640","960"]):
+    assert custom.text_content() == "Custom" and page.locator(".customSize").is_hidden()
+    custom.click()
+    for i, value in enumerate(["1216","672"]):
         field = page.locator(".customSize input").nth(i)
         field.fill(value)
         field.press("Enter")
-    assert run("draft().expert.width===640 && draft().expert.height===960")
+    assert run("draft().expert.width===1216 && draft().expert.height===672")
+    assert "1216×672" in custom.text_content() and custom.get_attribute("aria-pressed") == "true"
+    assert sizes.nth(1).get_attribute("aria-pressed") == "false"
+    sizes.nth(1).click()
+    assert sizes.nth(1).get_attribute("aria-pressed") == "true"
+    assert custom.get_attribute("aria-pressed") == "false" and page.locator(".customSize").is_hidden()
+    assert run("draft().size==='medium' && !('width' in draft().expert) && !('height' in draft().expert)")
     page.locator(".duration button").last.click()
     assert duration.text_content() == "10.125 s · 243 frames"
     assert page.locator(".duration .hint").is_visible()
@@ -463,5 +476,49 @@ with sync_playwright() as pw:
     assert run("draft().action===original.replace('[Shot 1]', '[Shot 1] key_style,') && !note.querySelector('button')")
     assert run("note.textContent.includes('will be ignored')")
     print("Writer, retry, edit, Undo, cancel, New clip, progress, ready prompt, LoRA Add and turbo OK")
+    # Keep localStorage across real reloads, with changing provider inventories.
+    model_key = "BravikronH3Director.v1./.writerModel"
+    qwen = {"provider":"ComfyUI","name":"qwen3vl_4b_fp8_scaled.safetensors"}
+    chosen = {"provider":"LM Studio","name":"local/team/model-v2"}
+    other = {"provider":"Ollama","name":chosen["name"]}
+    similar = {"provider":"LM Studio","name":"other/model-v2"}
+    model = page.locator(".writer select")
+    download = page.locator(".writer > button")
+
+    def open_writer(models):
+        run("models=>window.writerModels=models", models)
+        page.get_by_role("button", name="Write with AI", exact=True).click()
+        wait("ui.querySelector('.writer select').options.length===writerModels.length")
+
+    def close_writer():
+        page.locator(".writer .tools button").last.click()
+
+    page.reload()
+    run(start, audio)
+    run("key=>localStorage.removeItem(key)", model_key)
+    open_writer([other,qwen,chosen])
+    assert model.evaluate("el=>el.selectedIndex") == 1
+    assert run("key=>localStorage.getItem(key)", model_key) is None
+    model.select_option(index=2)
+    assert run("key=>JSON.parse(localStorage.getItem(key))", model_key) == chosen
+    close_writer()
+    open_writer([similar,chosen,other])
+    assert model.evaluate("el=>el.selectedIndex") == 1 and download.is_hidden()
+    close_writer()
+    page.reload()
+    run(start, audio)
+    open_writer([other,qwen,similar,chosen])
+    assert model.evaluate("el=>el.selectedIndex") == 3
+    close_writer()
+    open_writer([other,similar,qwen])
+    assert model.evaluate("el=>el.selectedIndex") == 2
+    close_writer()
+    open_writer([other,similar])
+    assert download.is_visible()
+    close_writer()
+    assert run("key=>JSON.parse(localStorage.getItem(key))", model_key) == chosen
+    open_writer([other,chosen])
+    assert model.evaluate("el=>el.selectedIndex") == 1 and download.is_hidden()
+    print("Writer model selection, reopen, reload, fallback and recovery OK")
     browser.close()
     print("Director file drops, validation, busy guard, row order and pickers OK")
