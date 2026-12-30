@@ -237,7 +237,7 @@ In **More → Your GPU**, the 8 GB and 12 GB profiles offer the same sizes and l
 
 Every GPU profile supports 73 to 345 frames. Choose 3, 5, 7 or 10 seconds, or enter a duration up to 14.375 seconds. Director rounds to the nearest supported frame count at 24 fps and shows the actual duration. For example, 10 seconds gives 243 frames (10.125 s). Longer clips may need more memory, especially on 8, 12 and 16 GB cards. If memory runs out, reduce the length or size.
 
-Each size shows its resolution and megapixels. Open Custom size to enter width and height in pixels. Choose a size preset to clear the custom dimensions. On 24 GB or 32 GB+ profiles, More also offers XL and shortcuts for 12 and 14 seconds.
+Each size shows its resolution and megapixels. Choose Custom to enter width and height in pixels. Choose a size preset to clear the custom dimensions. On 24 GB or 32 GB+ profiles, More also offers XL and shortcuts for 12 and 14 seconds.
 
 **Still untested by us** — XL, Expert and Full AI upscaling.
 
