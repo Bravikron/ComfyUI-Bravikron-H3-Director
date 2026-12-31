@@ -111,7 +111,7 @@ export function createDownloads({ui,el,t,models,fields,selects,library,reload}) 
     if (!info) return;
     if (!info.extension) {
       el(seedList,"div",t.dlManager);
-      link(seedList,t.dlExtensionPage,"https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler#installation");
+      link(seedList,t.dlExtensionPage,"https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler#-installation");
     } else {
       const missing = info.items.filter(r=>r.folder==="seedvr2" && !r.present);
       for (const row of missing) {

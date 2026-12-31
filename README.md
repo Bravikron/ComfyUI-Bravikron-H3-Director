@@ -16,18 +16,25 @@ Make a short video with sound in ComfyUI from a photo and a description, or from
 
 **Before you download** — The [MiniMax H3 Community License](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE) excludes the EU, the UK, South Korea and the US. If you are in one of these regions, [request permission from MiniMax](https://platform.minimax.io/h3-license) before use.
 
-## Your first video in 5 steps
+## Install Director
 
-1. Install Director in `ComfyUI/custom_nodes`. Choose one method.
+Install ComfyUI first. Choose one method to install Director.
 
-   - **ZIP** — Open [GitHub Releases](https://github.com/Bravikron/ComfyUI-Bravikron-H3-Director/releases), find the version you want and click **Assets → Source code (zip)**. Unzip it. Move the folder containing `__init__.py` into `custom_nodes`. If you see a folder inside another folder with the same name, use the inner one.
-   - **Git** — Open a terminal in `ComfyUI/custom_nodes` and run `git clone https://github.com/Bravikron/ComfyUI-Bravikron-H3-Director`.
+- **ZIP** — Open [GitHub Releases](https://github.com/Bravikron/ComfyUI-Bravikron-H3-Director/releases). Under **Assets**, download `Bravikron-H3-Director-<version>.zip`. Unzip it into `ComfyUI/custom_nodes`.
+- **Git** — Install Git first. Open a terminal in `ComfyUI/custom_nodes` and run `git clone https://github.com/Bravikron/ComfyUI-Bravikron-H3-Director`.
 
-   Restart ComfyUI. Click **Templates** in the left sidebar and search for **Bravikron H3 Director**. Open the template and click **Open Director**. If the template is missing, drag `example_workflows/Bravikron H3 Director.json` from the installed folder onto the canvas.
-2. Open More → Models. Click Download all missing, review the files and click Confirm download. Wait for Ready to use.
-3. Click Photo (optional) and choose a photo.
-4. In Action, describe what happens.
-5. Click Make.
+Inside ComfyUI, check that this file exists at `custom_nodes/ComfyUI-Bravikron-H3-Director/__init__.py`.
+
+## Your first clip with Pika in 6 steps
+
+1. Restart ComfyUI. In **Templates**, find **Bravikron H3 Director** and open it. If missing, drag `example_workflows/Bravikron H3 Director.json` onto the canvas. Click **Open Director**.
+2. Open **More → Models**. Click **Download all missing** for H3. If only one file is missing, click Download. Review the files, read the license, tick the box and click **Confirm download**. Wait for **Ready to use**. Restart ComfyUI if asked.
+3. Choose **Pika** for most shots. Pick a size and length.
+4. Add a first photo or leave **Photo** empty.
+5. Describe the action in **Action**. Or click **Write with AI**, enter an idea, click **Write**, edit the text and click **Use**.
+6. Click **Make**.
+
+**Download all missing** in Models covers only H3. Download Qwen3-VL 4B (5.2 GB) separately in **More → Models** for Write with AI. SeedVR2 downloads are separate in **Upscale**.
 
 ### Five useful terms
 
@@ -62,7 +69,7 @@ We recommend 32 GB RAM. This is the computer we tested. We have not measured the
 | Disk space | About 39 GB for all H3 files, or 43 GB with SeedVR2. Leave extra space for clips. |
 | ComfyUI | 0.48.2 with built-in MiniMax H3 support |
 
-Open ComfyUI on the same computer using `localhost` or `127.0.0.1` to download models. If only one file is missing, click **Download**. If all files are present, skip step 2.
+Open ComfyUI on the same computer using `localhost` or `127.0.0.1` to download models. If all H3 files are present, skip step 2.
 
 ## Which mode should I choose?
 
@@ -71,7 +78,7 @@ These are measured times on the RTX 5060 Ti 16 GB. The tests used different size
 | Mode | When to use it | Photo test | Time |
 | --- | --- | --- | --- |
 | Fast | Try a short idea. | 9:16 Small, 3 s | 67 s |
-| Pika | Try a five-second shot before Quality. | 9:16 Medium, 5 s | 165–168 s |
+| Pika | Good for most shots. | 9:16 Medium, 5 s | 165–168 s |
 | Quality | Give the shot more steps. | 9:16 Medium, 5 s | 474 s |
 
 To try a Fast or Pika clip again with the same seed, click **Same in Quality**.
@@ -107,7 +114,7 @@ For the last example, enter `Come on in!` in **Dialogue (optional)**. Click **+ 
 
 ## More ways to make a clip
 
-**Write with AI.** Enter an idea in any language, click **Write**, edit the English description and click **Use**. **Undo** restores your previous Action. **Try again** changes the seed. Edit or restore the instructions under **Advanced**. Director sends the first and last photos to vision models. Text-only models get just the instructions and idea.
+Click **Write with AI**. Enter an idea in any language, click **Write**, edit the English description and click **Use**. **Undo** restores your previous Action. **Try again** changes the seed. Use **Your own instructions** for extra guidance. Director remembers it until you click **Reset**. Edit or restore the main instructions in **Advanced**. Director sends the first and last photos to vision models. Text-only models get just the instructions and idea.
 
 The default is Qwen3-VL 4B through ComfyUI Generate Text. Download the optional model in **Models**. When using ComfyUI locally you can also choose a local Ollama (127.0.0.1:11434) or LM Studio (127.0.0.1:1234) model. Director requests model unloading after writing. No API key is needed.
 
@@ -119,7 +126,7 @@ An Action with all three H3 headings (`integrated_multimodal_description`, `over
 
 The usual **Run** still opens Director with the connected text. Both methods ask before replacing different text in **Action**. Edit it and click **Make** when you are ready to generate video.
 
-**Background sound (optional).** Describe the sounds around the scene, such as rain on a window. Leave it empty to keep the usual ambient sound prompt.
+**Background sound (optional).** Describe the sounds around the scene, such as rain on a window. For a standard Action without a recording, blank Background sound means “Natural ambient sound”, not silence. Blank Dialogue asks for no speech.
 
 **Continue** starts a new clip from the last frame of a saved one. It does not extend or join the video. You may notice a short pause where the two clips meet. For a smoother start, describe movement that begins right away.
 
@@ -174,7 +181,7 @@ Select a clip and click **Upscale** to save a new copy with sound and a 1080-pix
 | Balanced | SeedVR2 works at 864 pixels on the short edge, then Lanczos takes it to 1080. |
 | Full | SeedVR2 works at 1080 pixels on the short edge. |
 
-If needed, install [SeedVR2](https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler#installation) through ComfyUI Manager and restart ComfyUI. Download its models in **Upscale**.
+If needed, install [SeedVR2](https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler#-installation) through ComfyUI Manager and restart ComfyUI. Download its models in **Upscale**.
 
 To change the mix, select the AI clip and click **Adjust strength**. If **Reuse saved AI detail** appears, leave it checked to skip another AI pass. Keep the original clip.
 
@@ -295,6 +302,7 @@ To report misuse of this tool, write to support@bravikron.com.
 
 | Download | License listed for the download |
 | --- | --- |
+| [Qwen3-VL 4B](https://huggingface.co/Comfy-Org/Qwen3-VL/blob/2b461f13dbf6bb42e038ef6e06c99f111b86f6d2/text_encoders/qwen3vl_4b_fp8_scaled.safetensors) | [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 | [MiniMax H3 FL2VA](https://huggingface.co/Comfy-Org/MiniMax-H3/blob/7361244d1a5a44bb6d1b3e72b9b2fe3d7bba968e/diffusion_models/minimax_h3_fl2va_pruned_w6a8.safetensors) | [MiniMax H3 Community](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE) |
 | [Turbo LoRA for Fast](https://huggingface.co/Comfy-Org/MiniMax-H3/blob/7361244d1a5a44bb6d1b3e72b9b2fe3d7bba968e/loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors) | [MiniMax H3 Community](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE) |
 | [Pika H3 Flex LoRA](https://huggingface.co/Comfy-Org/MiniMax-H3/blob/7361244d1a5a44bb6d1b3e72b9b2fe3d7bba968e/loras/pika_h3_flex_fl2va_v1_bf16.safetensors) | [MiniMax H3 Community](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE) |
