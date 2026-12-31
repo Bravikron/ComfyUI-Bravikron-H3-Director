@@ -145,6 +145,24 @@ with sync_playwright() as pw:
         assert "1216×672" in custom.text_content()
         sizes.nth(1).click()
     print("Large portrait to 1216x672 in both orders OK")
+    run("""() => {
+      const expert=ui.querySelector('.profile details');
+      expert.closest('.profile').closest('details').open=true;
+      expert.open=true;
+    }""")
+    frames = page.locator(".profile details").get_by_label("Frames", exact=True)
+    adjustment = page.locator(".profile details > .hint")
+    for requested,actual,reason in [("361","345","The maximum is 345 frames on every GPU. This limit is fixed."),
+                                    ("261","260","Rounded to the nearest supported frame count.")]:
+        frames.fill(requested)
+        frames.press("Enter")
+        assert frames.input_value() == actual
+        assert adjustment.text_content() == (
+            f"Adjusted Frames {requested} → {actual}. {reason} Set the count in More → Expert → Frames.")
+    frames.fill("175")
+    frames.press("Enter")
+    assert frames.input_value() == "175" and not adjustment.text_content()
+    print("Fixed frame limit, nearest count and More > Expert > Frames guidance OK")
     page.locator(".duration button").last.click()
     assert duration.text_content() == "10.125 s · 243 frames"
     assert page.locator(".duration .hint").is_visible()

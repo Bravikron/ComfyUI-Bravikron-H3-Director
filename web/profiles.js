@@ -21,8 +21,9 @@ const samplers = ["res_multistep","lcm","euler","euler_ancestral","heun","dpmpp_
 const schedulers = ["simple","beta","normal","karras","exponential","sgm_uniform","ddim_uniform"];
 const clamp = (x,lo,hi) => Math.min(hi,Math.max(lo,x));
 const snap = n => 32 * Math.round(clamp(n,320,1344)/32);
-export const maxSeconds = 345/24;
-export const supportedFrames = frames => clamp(Math.round((frames-5)/17)*17+5,73,345);
+const maxFrames = 345;
+export const maxSeconds = maxFrames/24;
+export const supportedFrames = frames => clamp(Math.round((frames-5)/17)*17+5,73,maxFrames);
 export const memoryWarning = s => s.gpu <= 16 && (s.expert?.length != null ? s.length/s.fps : s.seconds) > 7;
 export function restoreTiming(saved) {
   if (!saved) return {};
@@ -212,6 +213,11 @@ export function profileControls({t,more,custom,draft,el,request,render,save,read
       draft.expert[name] = actual[name];
       note.textContent = sizeNote.textContent = "";
       if (changes.length) (dimension ? sizeNote : note).textContent = t.adjusted+" "+changes.join(" · ");
+      if (name === "length" && value > actual.length) {
+        const reason = value > maxFrames ? t.frameCap.replace("{max}",maxFrames) : t.frameRound;
+        const path = [t.more,t.expert,t.field_length].join(" → ");
+        note.textContent += ". "+reason+" "+t.frameEdit.replace("{path}",path);
+      }
       save(); render();
     };
   }
