@@ -10,7 +10,7 @@
 <li><strong>ZIP</strong> — Open <a href="https://github.com/Bravikron/ComfyUI-Bravikron-H3-Director/releases">GitHub Releases</a>. Under <strong>Assets</strong>, download <code>Bravikron-H3-Director-&lt;version&gt;.zip</code>. Unzip it into <code>ComfyUI/custom_nodes</code>.</li>
 <li><strong>Git</strong> — Install Git first. Open a terminal in <code>ComfyUI/custom_nodes</code> and run <code>git clone https://github.com/Bravikron/ComfyUI-Bravikron-H3-Director</code>.</li>
 </ul>
-<p>Inside ComfyUI, check that this file exists at <code>custom_nodes/ComfyUI-Bravikron-H3-Director/__init__.py</code>.</p>
+<p>Inside ComfyUI, check that this file exists at <code>custom_nodes/ComfyUI-Bravikron-H3-Director/__init__.py</code>. If <code>ComfyUI-Bravikron-H3-Director</code> is inside another folder after extraction, move the inner folder directly into <code>custom_nodes</code>.</p>
 <h2>Your first clip with Pika in 6 steps</h2>
 <ol>
 <li>Restart ComfyUI. In <strong>Templates</strong>, find <strong>Bravikron H3 Director</strong> and open it. If missing, drag <code>example_workflows/Bravikron H3 Director.json</code> onto the canvas. Click <strong>Open Director</strong>.</li>
@@ -53,7 +53,7 @@
 <pre>A yellow tram rounds a corner and slows to a stop. The camera moves closer as the doors open.</pre>
 <p><strong>A line of dialogue</strong></p>
 <pre>A man opens the door and looks at the camera. [line] He waves us inside.</pre>
-<p>For the last example, enter <code>Come on in!</code> in <strong>Dialogue (optional)</strong>. Click <strong>+ [line]</strong> to place the dialogue at the cursor. Without <code>[line]</code>, the dialogue goes at the end. Leave <strong>Dialogue (optional)</strong> and <strong>Background sound (optional)</strong> empty for a quiet clip when you have no recording. Director asks for no speech. In our tests, the clips were nearly silent with no random talking.</p>
+<p>For the last example, enter <code>Come on in!</code> in <strong>Dialogue (optional)</strong>. Click <strong>+ [line]</strong> to place the dialogue at the cursor. Without <code>[line]</code>, the dialogue goes at the end. Without a recording, leave <strong>Dialogue (optional)</strong> and <strong>Background sound (optional)</strong> empty for a clip with no speech and a quiet, natural background. In our tests, the clips were nearly silent with no random talking.</p>
 <h2>More ways to make a clip</h2>
 <h3>Write with AI</h3>
 <p>Click <strong>Write with AI</strong>. Enter your idea in any language. Click <strong>Write</strong>, edit the English description, then click <strong>Use</strong> to replace Action. Undo restores the previous text. Try again changes the seed. Cancel leaves Action unchanged. Use <strong>Your own instructions</strong> for extra guidance. Director remembers it until you click <strong>Reset</strong>. Edit or restore the main instructions in Advanced.</p>

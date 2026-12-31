@@ -23,7 +23,8 @@ const own = "Use short sentences. Add headings. {IDEA}";
 for (const template of [instructions,"Use a wide shot. {IDEA}"]) {
   const prompt = instructionText(template,"A robot pivots.",10,2,own);
   assert.ok(prompt.includes("The second image is the last frame."));
-  assert.ok(prompt.includes(own));
+  assert.ok(prompt.includes("Extra instructions from the user:\n"+own));
+  assert.ok(!prompt.includes("Your own instructions:"));
   assert.ok(prompt.indexOf("A robot pivots.") < prompt.indexOf(own));
   const rules = prompt.slice(prompt.indexOf(own)+own.length);
   assert.ok(rules.includes("take priority"));

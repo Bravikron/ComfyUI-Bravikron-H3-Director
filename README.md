@@ -23,7 +23,7 @@ Install ComfyUI first. Choose one method to install Director.
 - **ZIP** — Open [GitHub Releases](https://github.com/Bravikron/ComfyUI-Bravikron-H3-Director/releases). Under **Assets**, download `Bravikron-H3-Director-<version>.zip`. Unzip it into `ComfyUI/custom_nodes`.
 - **Git** — Install Git first. Open a terminal in `ComfyUI/custom_nodes` and run `git clone https://github.com/Bravikron/ComfyUI-Bravikron-H3-Director`.
 
-Inside ComfyUI, check that this file exists at `custom_nodes/ComfyUI-Bravikron-H3-Director/__init__.py`.
+Inside ComfyUI, check that this file exists at `custom_nodes/ComfyUI-Bravikron-H3-Director/__init__.py`. If `ComfyUI-Bravikron-H3-Director` is inside another folder after extraction, move the inner folder directly into `custom_nodes`.
 
 ## Your first clip with Pika in 6 steps
 
@@ -110,7 +110,7 @@ A yellow tram rounds a corner and slows to a stop. The camera moves closer as th
 A man opens the door and looks at the camera. [line] He waves us inside.
 ```
 
-For the last example, enter `Come on in!` in **Dialogue (optional)**. Click **+ [line]** to place the dialogue at the cursor. Without `[line]`, the dialogue goes at the end. Leave **Dialogue (optional)** and **Background sound (optional)** empty for a quiet clip when you have no recording. Director asks for no speech. In our tests, the clips were nearly silent with no random talking.
+For the last example, enter `Come on in!` in **Dialogue (optional)**. Click **+ [line]** to place the dialogue at the cursor. Without `[line]`, the dialogue goes at the end. Without a recording, leave **Dialogue (optional)** and **Background sound (optional)** empty for a clip with no speech and a quiet, natural background. In our tests, the clips were nearly silent with no random talking.
 
 ## More ways to make a clip
 

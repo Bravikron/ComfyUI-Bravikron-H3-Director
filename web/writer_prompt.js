@@ -32,7 +32,7 @@ export function instructionText(template,idea,seconds,count,extra="") {
   if (own) template = template.replace(formatRules+"\n\n","").replace(/\nText:$/,"");
   const prompt = template.replace(/\{(IDEA|SECONDS|WORDS)\}/g,(_,name)=>values[name]);
   if (!own) return prompt;
-  return prompt+"\n\nYour own instructions:\n"+own+
+  return prompt+"\n\nExtra instructions from the user:\n"+own+
     "\n\nThese output rules take priority over all other instructions:\n"+formatRules+"\n\nText:";
 }
 
