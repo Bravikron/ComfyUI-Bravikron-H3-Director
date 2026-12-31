@@ -57,6 +57,80 @@ with wave.open(wav, "wb") as stream:
     stream.setparams((1, 2, 16000, 0, "NONE", "NONE"))
     stream.writeframes(bytes(16000))
 
+def check_typing(browser, start, audio):
+    page = browser.new_page()
+    page.route("**/*", route)
+    page.goto("http://localhost/")
+    run = page.evaluate
+    run("async () => { await import('/extensions/director/director.js'); }")
+    # Register after module load, before the first dialog opens.
+    run("""() => {
+      window.hits = [];
+      window.block = where => {
+        window.blocker?.abort();
+        window.blocker = new AbortController();
+        for (const type of ['keydown','keypress'])
+          window[where].addEventListener(type, e => {
+            hits.push([type,e.key]);
+            if ('sgSGщсг'.includes(e.key)) e.preventDefault();
+          }, {capture:true,signal:blocker.signal});
+      };
+      block('window');
+    }""")
+    run(start, audio)
+    page.wait_for_function("!ui.querySelector('main .photo').disabled")
+    field = page.locator("main section textarea").first
+    cdp = page.context.new_cdp_session(page)
+    for where in ("window", "document"):
+        if where == "document":
+            run("block('document'); showDirector()")
+        field.fill("")
+        run("hits.length=0")
+        field.press_sequentially("asgx")
+        # Playwright's ordinary Unicode typing bypasses keydown.
+        for key in "щсг":
+            for kind in ("keyDown", "keyUp"):
+                cdp.send("Input.dispatchKeyEvent", {"type":kind, "key":key,
+                         "text":key if kind == "keyDown" else ""})
+        field.press("Shift+S")
+        assert field.input_value() == "asgxщсгS", field.input_value()
+        assert not run("hits.some(([,key])=>'asgxSGщсг'.includes(key))"), run("hits")
+        field.press("Enter")
+        assert field.input_value().endswith("\n")
+        assert run("""() => {
+          const field = ui.activeElement;
+          const reachesCapture = (key, options={}) => {
+            hits.length = 0;
+            field.dispatchEvent(new KeyboardEvent('keydown',{key,composed:true,...options}));
+            return hits.length === 1;
+          };
+          return ['Tab','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].every(k=>reachesCapture(k))
+            && ['ctrlKey','altKey','metaKey','modifierAltGraph','isComposing'].every(k=>reachesCapture('s',{[k]:true}));
+        }""")
+        assert run("""() => {
+          for (const kind of ['text','search','number','editable','checkbox']) {
+            const el = document.createElement(kind === 'editable' ? 'div' : 'input');
+            if (kind === 'editable') el.contentEditable = 'true';
+            else el.type = kind;
+            ui.append(el);
+            el.focus();
+            hits.length = 0;
+            for (const type of ['keydown','keypress'])
+              el.dispatchEvent(new KeyboardEvent(type,{key:'5',composed:true}));
+            el.remove();
+            if (hits.length !== (kind === 'checkbox' ? 2 : 0)) return false;
+          }
+          return true;
+        }""")
+        field.press("Escape")
+        page.wait_for_function("!ui.host.parentElement.open")
+        run("hits.length=0")
+        page.keyboard.press("s")
+        assert run("hits.some(([type,key])=>type==='keydown' && key==='s')")
+    page.close()
+    print("Director capture, Latin, Cyrillic, Shift, modifiers, IME, Enter, Escape and outside keys OK")
+
+
 with sync_playwright() as pw:
     browser = pw.chromium.launch(channel="chrome", headless=True)
     page = browser.new_page()
@@ -585,5 +659,6 @@ with sync_playwright() as pw:
     open_writer([{"provider":"ComfyUI","name":long_name}])
     check_dropdown(model)
     print("More links and narrow dropdowns OK")
+    check_typing(browser, start, audio)
     browser.close()
     print("Director file drops, validation, busy guard, row order and pickers OK")

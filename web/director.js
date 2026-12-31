@@ -8,6 +8,21 @@ import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 
 const type = "BravikronH3Director";
+// Register before any dialog opens. Outside the shadow tree event.target is the host.
+const directorDialogs = new WeakMap();
+function protectTyping(event) {
+  if (event.ctrlKey || event.altKey || event.metaKey || event.getModifierState("AltGraph") ||
+      event.isComposing || event.keyCode === 229 || !/^[^\p{C}]$/u.test(event.key)) return;
+  const field = event.composedPath()[0];
+  const ui = field?.getRootNode?.();
+  if (!directorDialogs.get(ui)?.open || ui.activeElement !== field) return;
+  if (field instanceof HTMLTextAreaElement || field.isContentEditable ||
+      (field instanceof HTMLInputElement && ["text","search","number","email","url","tel","password"].includes(field.type)))
+    event.stopImmediatePropagation();
+}
+for (const name of ["keydown","keypress"])
+  window.addEventListener(name,protectTyping,true);
+
 const labels = fetch(new URL("./en.json", import.meta.url)).then(r => r.json());
 const models = {
   unet: ["diffusion_models", "minimax_h3_fl2va_pruned_w6a8.safetensors"],
@@ -53,6 +68,7 @@ function director(t) {
   const root = document.createElement("div");
   box.append(root);
   const ui = root.attachShadow({mode:"open"});
+  directorDialogs.set(ui,box);
   // Outside the shadow tree ComfyUI sees the host instead of the focused field.
   // Let the controls handle events first and preserve native editing and undo.
   for (const type of ["copy","cut","paste","keydown","keypress","keyup"])
