@@ -80,6 +80,11 @@ To try a Fast or Pika clip again with the same seed, click **Same in Quality**.
 
 Describe one shot in the order you want it to happen. Three or four actions are enough for five seconds. The model may draw anything you mention, even something you ask it to leave out.
 
+Use strong, specific verbs. Save “slowly” and “gently” for slow movement. For a normal pace, try “real-time, natural speed”.
+
+- **Before** — The robot slowly turns and gently moves the lever.
+- **After** — The robot pivots and pulls the lever down at real-time, natural speed.
+
 **A person**
 
 ```text

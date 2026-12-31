@@ -8,8 +8,10 @@ Step by step:
 3. If a person or object in the idea is not in the image, say where it comes from: a person enters the frame, an object is picked up from nearby by the one who uses it.
 4. End with one sentence for the camera and one sentence with real sounds.
 
+Use strong, specific verbs. Avoid "slowly", "gently" and similar words unless the user asks for slow movement. Use "real-time, natural speed" when it fits.
+
 Example idea: a girl walks in, the boy stands up and hands the girl a book
-Example text: A girl enters from the left and walks slowly toward the boy. The boy pushes his chair back and stands up. He picks up a book from the table with his right hand. He holds the book out to the girl, and she takes it with both hands. The camera stays still. The sounds are footsteps and a chair scraping on the floor.
+Example text: A girl enters from the left and walks toward the boy. The boy pushes his chair back and stands up. He picks up a book from the table with his right hand. He holds the book out to the girl, and she takes it with both hands. The camera stays still. The sounds are footsteps and a chair scraping on the floor.
 
 ${formatRules}
 
