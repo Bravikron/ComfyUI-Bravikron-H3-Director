@@ -1,5 +1,7 @@
 """Join Director MP4s on a single video clock, using ComfyUI's PyAV."""
+from collections import deque
 from fractions import Fraction
+from itertools import chain, islice
 from math import ceil, cos, pi
 from typing import NamedTuple
 
@@ -8,6 +10,7 @@ import numpy as np
 
 RATE = 48000
 FADE = RATE // 100  # 10 ms
+MAX_REPEATS = 3
 
 
 class JoinError(ValueError):
@@ -37,7 +40,16 @@ def describe(shape):
     return f"{w} × {h}, {fps} fps"
 
 
-def duplicate(a, b, shift=None):
+def block_energy(delta):
+    h, w, channels = delta.shape
+    # Keep partial edge blocks for dimensions that aren't multiples of eight.
+    if h % 8 or w % 8:
+        delta = np.pad(delta, ((0, -h % 8), (0, -w % 8), (0, 0)), mode="edge")
+    blocks = delta.reshape(delta.shape[0] // 8, 8, delta.shape[1] // 8, 8, channels).mean((1, 3))
+    return np.mean(blocks ** 2, axis=2)
+
+
+def duplicate(a, b, shift=None, motion=0):
     """Compare decoded frames at a known Continue boundary."""
     delta = a.astype(np.float32) - b
     if shift is None:
@@ -46,12 +58,14 @@ def duplicate(a, b, shift=None):
     if np.abs(shift).max() > 8:
         return False
     delta -= shift
-    h, w, channels = delta.shape
-    # Keep partial edge blocks for dimensions that aren't multiples of eight.
-    if h % 8 or w % 8:
-        delta = np.pad(delta, ((0, -h % 8), (0, -w % 8), (0, 0)), mode="edge")
-    blocks = delta.reshape(delta.shape[0] // 8, 8, delta.shape[1] // 8, 8, channels).mean((1, 3))
-    energy = np.mean(blocks ** 2, axis=2)
+    # RGB conversion can round flat areas in opposite directions.
+    if motion and np.abs(delta).max() <= 2:
+        return True
+    energy = block_energy(delta)
+    # Lossy Pika repeats reached 3.50 RMS, versus 7.47+ for resumed motion.
+    # Relax only for changes small relative to motion at the end of A.
+    if motion and energy.mean() <= min(3.75, motion * 0.4) ** 2:
+        return bool(energy.max() <= 36 ** 2 and energy.mean() <= 0.56 ** 2 * np.mean(delta ** 2))
     # The Voice Continue seam measures 1.87 RMS. Reject localized motion
     # and coherent changes that survive averaging, even at low global RMS.
     if energy.mean() > 2.15 ** 2 or energy.max() > 18 ** 2:
@@ -59,6 +73,31 @@ def duplicate(a, b, shift=None):
     if energy.mean() > 0.45 ** 2 * np.mean(delta ** 2):
         return False
     return True
+
+
+def repeats(end, opening, total):
+    """Match a contiguous prefix to the original endpoint, keeping at least one frame."""
+    last = end[-1].to_ndarray(format="rgb24")
+    motion = 0
+    if len(end) == 2:
+        delta = last.astype(np.float32) - end[0].to_ndarray(format="rgb24")
+        delta -= np.median(delta, axis=(0, 1))
+        motion = float(np.sqrt(block_energy(delta).mean()))
+    # Keep the original single-anchor rule for still or uncertain endings.
+    if motion <= 1:
+        motion = 0
+    limit = min(MAX_REPEATS if motion else 1, total - 1)
+    count = 0
+    shift = None
+    for frame in opening[:limit]:
+        rgb = frame.to_ndarray(format="rgb24")
+        offset = np.median(last.astype(np.int16) - rgb, axis=(0, 1)).astype(np.float32)
+        if not duplicate(last, rgb, offset, motion):
+            break
+        if not count:
+            shift = offset
+        count += 1
+    return count, shift
 
 
 def correction(a, b):
@@ -187,10 +226,13 @@ def pause_edges(path, fps):
         total = track.frames
         limit = ceil(2*fps)
         head, tail = [], []
+        opening, end = [], deque(maxlen=2)
         for i, frame in enumerate(src.decode(track)):
             if not i:
                 start = (frame.pts or 0) * track.time_base
-                first = frame.to_ndarray(format="rgb24")
+            if i < MAX_REPEATS:
+                opening.append(frame)
+            end.append(frame)
             if i < limit or i >= total-limit:
                 signature = block_means(frame)
                 if i < limit:
@@ -199,20 +241,19 @@ def pause_edges(path, fps):
                     tail.append(signature)
         if not head or i+1 != total:
             raise ValueError("Invalid frame count")
-        last = frame.to_ndarray(format="rgb24")
     audio = soundtrack(path, start, round(total*RATE/fps))
-    return (first, last, total, still_run(head, audio, fps),
+    return (opening, end, total, still_run(head, audio, fps),
             still_run(tail[::-1], audio[:, ::-1], fps))
 
 
 def pause_cuts(paths, fps):
     target = ceil(fps * Fraction(2, 5))
     guard = ceil(fps / 5)
-    _, last, total, _, left = pause_edges(paths[0], fps)
+    _, end, total, _, left = pause_edges(paths[0], fps)
     cuts = []
     for path in paths[1:]:
-        first, next_last, frames, head, tail = pause_edges(path, fps)
-        dropped = int(frames > 1 and duplicate(last, first))
+        opening, next_end, frames, head, tail = pause_edges(path, fps)
+        dropped, _ = repeats(end, opening, frames)
         right = max(0, head - dropped)
         # Protect speech on either side, reserve a shared pause and never
         # spend the same still frames twice in a short middle clip.
@@ -222,14 +263,15 @@ def pause_cuts(paths, fps):
         cuts.append(Cut(a, b))
         total = frames - dropped - b
         left = min(total, tail)
-        last = next_last
+        end = next_end
     return cuts
 
 
 def export(paths, dest, shape, video_track, emit, cuts, shorten):
     width, height, fps = shape
     index = 0
-    last = tail = None
+    end = deque(maxlen=2)
+    tail = None
     seams = []
 
     def clock(frame):
@@ -246,32 +288,31 @@ def export(paths, dest, shape, video_track, emit, cuts, shorten):
             with av.open(str(path), format="mp4") as src:
                 track = src.streams.video[0]
                 frames = src.decode(track)
-                first = next(frames, None)
-                if first is None:
+                opening = list(islice(frames, MAX_REPEATS))
+                if not opening:
                     raise ValueError("Empty video")
+                first = opening[0]
+                frames = chain(opening[1:], frames)
                 start = (first.pts or 0) * track.time_base
-                rgb = first.to_ndarray(format="rgb24")
-                shift = None
-                dropped = False
-                if last is not None and track.frames > 1:
-                    # Measure against the anchor before advancing to the first retained frame.
-                    shift = np.median(last.astype(np.int16) - rgb, axis=(0, 1)).astype(np.float32)
-                    dropped = duplicate(last, rgb, shift)
+                dropped, shift = repeats(end, opening, track.frames) if end else (0, None)
+                previous = end
+                end = deque(maxlen=2)
                 begin = index
-                trim_start = int(dropped) + cut.right
+                trim_start = dropped + cut.right
                 for _ in range(trim_start):
+                    end.append(first)
                     first = next(frames, None)
                     if first is None:
                         raise ValueError("Truncated video")
-                if trim_start:
-                    rgb = first.to_ndarray(format="rgb24")
+                rgb = first.to_ndarray(format="rgb24")
                 length = track.frames - trim_start - trim_end
                 skip = clock(trim_start)
                 audio = soundtrack(path, start, clock(begin + length) - clock(begin) + skip)
-                if last is not None:
+                if previous:
                     if not dropped:
-                        shift = correction(last, rgb)
-                    seams.append({"frame": begin, "sample": clock(begin), "dropped": dropped,
+                        shift = correction(previous[-1].to_ndarray(format="rgb24"), rgb)
+                    seams.append({"frame": begin, "sample": clock(begin), "dropped": bool(dropped),
+                                  "droppedFrames": dropped,
                                   "offsetRGB": shift.tolist()})
                     if shorten:
                         seams[-1].update(trimLeft=cut.left, trimRight=cut.right)
@@ -296,7 +337,7 @@ def export(paths, dest, shape, video_track, emit, cuts, shorten):
                         weight = (1 + cos(pi * i / max(1, length - 1))) / 2
                         rgb = np.clip(np.rint(rgb + weight * shift), 0, 255).astype(np.uint8)
                     emit(out, video, rgb, index)
-                    last = rgb
+                    end.append(frame)
                     lo = clock(index) - clock(begin)
                     index += 1
                     hi = min(clock(index) - clock(begin), audio.shape[1] - keep)
@@ -307,8 +348,7 @@ def export(paths, dest, shape, video_track, emit, cuts, shorten):
                     frame = next(frames, None)
                     if frame is None:
                         raise ValueError("Truncated video")
-                if trim_end:
-                    last = frame.to_ndarray(format="rgb24")
+                    end.append(frame)
                 if next(frames, None) is not None:
                     raise ValueError("Unexpected frame count")
         write_audio(out, sound, tail, clock(index) - tail.shape[1])

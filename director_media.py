@@ -321,7 +321,7 @@ def join_clips(name, revision, shorten=False):
             else [director_join.Cut()] * (len(paths)-1))
     # Duplicate removal is deterministic for the same source bytes. Only
     # the actual extra cuts distinguish two requests, never the checkbox.
-    key = {"version": 1, "sources": [{"file": p.name, "revision": stamp, "sha256": media_digest(p)}
+    key = {"version": 2, "sources": [{"file": p.name, "revision": stamp, "sha256": media_digest(p)}
                                     for p, stamp, _ in chain],
            "cuts": [list(cut) for cut in cuts]}
     existing = existing_join(key)

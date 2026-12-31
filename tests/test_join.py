@@ -47,7 +47,7 @@ class TestJoin(unittest.TestCase):
         return path
 
     def make(self, name, parent=None, *, offset=0, x=0, sound=True, fps=24, width=160,
-             noise=False, pan=False, frames=None):
+             noise=False, pan=False, frames=None, position=None):
         frames = frames or fps
         path = self.root / (name + ".mp4")
         with av.open(str(path), "w") as out:
@@ -56,6 +56,8 @@ class TestJoin(unittest.TestCase):
                 a = out.add_stream("aac", rate=48000)
                 a.layout = "stereo"
             for i in range(frames):
+                if position:
+                    x = position(i)
                 pic = np.full((96, width, 3), 80 + offset, np.uint8)
                 pic[:, x:x+16] = 160 + offset
                 if pan:
@@ -83,6 +85,30 @@ class TestJoin(unittest.TestCase):
 
     def run_join(self, clip, shorten=False):
         return media.join_clips(clip.name, str(clip.stat().st_mtime_ns), shorten)[0]
+
+    def test_continue_repeats(self):
+        moving = self.make("moving", position=lambda i: 2*i)
+        still = self.make("still", x=46)
+        for parent, copies, expected in ((moving, 2, 2), (moving, 1, 1), (moving, 0, 0),
+                                         (moving, 4, 3), (still, 4, 1)):
+            with self.subTest(parent=parent.name, copies=copies):
+                child = self.make(f"{parent.stem}-{copies}", parent.name, offset=3 if parent == moving else 0,
+                                  position=lambda i: 46 + 2*max(0, i+1-copies))
+                result = self.run_join(child)
+                seam = media.record(result)["joined"]["seams"][0]
+                self.assertEqual(seam["droppedFrames"], expected)
+                self.assertEqual(seam["dropped"], bool(expected))
+                if expected and parent == moving:
+                    self.assertLess(max(seam["offsetRGB"]), -1)
+                if parent == moving:
+                    self.assertEqual(self.run_join(child, shorten=True), result)
+                output = images(result)
+                self.assertEqual(len(output), 48-expected)
+                self.assertEqual(np.argmax(output[24][0,:,0] > 120), 48 if copies <= expected else 46)
+                audio = join.soundtrack(result, 0, len(output)*2000)[0]
+                flash = 24 + np.argmax([f[48, 80, 0] for f in output[24:]])
+                self.assertEqual(flash, 36-expected)
+                self.assertLessEqual(abs(48000 + np.argmax(abs(audio[48000:])) - flash*2000), 1)
 
     def test_long_continue_chain(self):
         a = self.make("longA", frames=345)
