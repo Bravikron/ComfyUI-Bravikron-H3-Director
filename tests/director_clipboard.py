@@ -84,6 +84,6 @@ with sync_playwright() as pw:
     page.get_by_role("button", name="Write with AI", exact=True).click()
     page.locator(".writer textarea").first.fill("A woman hands a man a set of keys.")
     page.get_by_role("button", name="Write", exact=True).click()
-    page.wait_for_function("ui.querySelectorAll('.writer textarea')[2].value", timeout=12000)
+    page.wait_for_function("ui.querySelector('.writer > label:last-of-type textarea').value", timeout=12000)
     exercise(page, page.locator(".writer textarea").last, "Description")
     browser.close()

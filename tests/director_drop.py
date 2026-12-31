@@ -131,6 +131,20 @@ with sync_playwright() as pw:
     assert sizes.nth(1).get_attribute("aria-pressed") == "true"
     assert custom.get_attribute("aria-pressed") == "false" and page.locator(".customSize").is_hidden()
     assert run("draft().size==='medium' && !('width' in draft().expert) && !('height' in draft().expert)")
+    for order in [(0,1),(1,0)]:
+        sizes.nth(2).click()
+        assert run("draft().format==='9:16'")
+        assert "768×1344" in sizes.nth(2).text_content()
+        custom.click()
+        fields = page.locator(".customSize input")
+        for i in order:
+            fields.nth(i).fill(("1216","672")[i])
+            fields.nth(i).press("Enter")
+        assert [f.input_value() for f in fields.all()] == ["1216","672"]
+        assert run("draft().expert.width===1216 && draft().expert.height===672")
+        assert "1216×672" in custom.text_content()
+        sizes.nth(1).click()
+    print("Large portrait to 1216x672 in both orders OK")
     page.locator(".duration button").last.click()
     assert duration.text_content() == "10.125 s · 243 frames"
     assert page.locator(".duration .hint").is_visible()
@@ -425,17 +439,24 @@ with sync_playwright() as pw:
       area.value='A woman passes a book.'; area.oninput();
       clickButton('Write');
     }""")
-    wait("w.querySelectorAll('textarea')[2].value==='Generated 1'")
+    wait("w.querySelector(':scope > label:last-of-type > textarea').value==='Generated 1'")
     assert run("submissions[0].first.inputs.image.endsWith('continued.png')")
+    extra = page.locator('.writer textarea[aria-label="Your own instructions"]')
+    assert extra.is_hidden() and extra.input_value() == ""
+    assert run("!submissions[0].writer.inputs.prompt.includes('Your own instructions:')")
+    page.locator(".writer summary").first.click()
+    extra.fill("Use a wide shot.")
     run("clickButton('Try again')")
-    wait("w.querySelectorAll('textarea')[2].value==='Generated 2'")
+    wait("w.querySelector(':scope > label:last-of-type > textarea').value==='Generated 2'")
+    assert run("submissions[1].writer.inputs.prompt.includes('Use a wide shot.')")
     assert run("submissions[0].writer.inputs.seed!==submissions[1].writer.inputs.seed")
-    run("w.querySelectorAll('textarea')[2].value='Edited';clickButton('Use')")
+    run("w.querySelector(':scope > label:last-of-type > textarea').value='Edited';clickButton('Use')")
     assert run("draft().action==='Edited'")
     run("clickButton('Undo')")
     assert run("draft().action==='Walk.'")
     run("clickButton('Write with AI')")
     wait("w.querySelector('select').selectedIndex===1")
+    assert extra.input_value() == "Use a wide shot."
     run("const model=w.querySelector('select');model.selectedIndex=0;model.onchange()")
     assert run("w.querySelector('.hint').textContent.includes('Text only')")
     run("w.querySelector('.tools button:last-child').click()")
@@ -497,6 +518,10 @@ with sync_playwright() as pw:
     run(start, audio)
     run("key=>localStorage.removeItem(key)", model_key)
     open_writer([other,qwen,chosen])
+    assert extra.input_value() == "Use a wide shot."
+    page.locator(".writer summary").first.click()
+    page.locator(".writer").get_by_role("button", name="Reset", exact=True).click()
+    assert extra.input_value() == ""
     assert model.evaluate("el=>el.selectedIndex") == 1
     assert run("key=>localStorage.getItem(key)", model_key) is None
     model.select_option(index=2)
@@ -508,6 +533,7 @@ with sync_playwright() as pw:
     page.reload()
     run(start, audio)
     open_writer([other,qwen,similar,chosen])
+    assert extra.input_value() == ""
     assert model.evaluate("el=>el.selectedIndex") == 3
     close_writer()
     open_writer([other,similar,qwen])
@@ -520,5 +546,26 @@ with sync_playwright() as pw:
     open_writer([other,chosen])
     assert model.evaluate("el=>el.selectedIndex") == 1 and download.is_hidden()
     print("Writer model selection, reopen, reload, fallback and recovery OK")
+    close_writer()
+    page.set_viewport_size({"width":769,"height":920})
+    long_name = "long-option-" * 12
+    run("""name=>{
+      const list=ui.querySelector('.presets select');
+      list.closest('details').open=true;
+      list.add(new Option(name,name,true,true));
+    }""", long_name)
+    def check_dropdown(control):
+        assert control.evaluate("""el=>{
+          const css=getComputedStyle(el);
+          return el.offsetWidth>50 && el.offsetHeight<=45 && css.whiteSpace==='nowrap'
+            && css.textOverflow==='ellipsis' && css.backgroundRepeat==='no-repeat'
+            && el.selectedOptions[0].textContent.length>100;
+        }""")
+    check_dropdown(page.locator(".presets select"))
+    assert run("""[...ui.querySelectorAll('.community a')].every(a=>
+      a.target==='_blank' && a.rel==='noopener noreferrer') && ui.querySelectorAll('.community a').length===2""")
+    open_writer([{"provider":"ComfyUI","name":long_name}])
+    check_dropdown(model)
+    print("More links and narrow dropdowns OK")
     browser.close()
     print("Director file drops, validation, busy guard, row order and pickers OK")

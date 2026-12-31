@@ -6,6 +6,7 @@ import {readyPrompt, missingTriggers, addTrigger, graph, settings} from "../web/
 for (const [seconds,words] of [[5,70],[7,78],[10,90],[12,95],[14,100]]) {
   const idea = "Момичето подава книга на момчето.";
   const full = instructionText(instructions,idea,seconds,1);
+  assert.equal(instructionText(instructions,idea,seconds,1," \n "),full);
   assert.equal(full,instructions.replace("{IDEA}",idea).replace("{SECONDS}",seconds).replace("{WORDS}",words));
   const two = instructionText(instructions,idea,seconds,2);
   assert.ok(two.includes("The second image is the last frame. The final action must end in that position."));
@@ -17,6 +18,17 @@ for (const [seconds,words] of [[5,70],[7,78],[10,90],[12,95],[14,100]]) {
   assert.equal(chain.first.inputs.image,"a.png");
   assert.equal(chain.last.inputs.image,"b.png");
   assert.deepEqual(Object.keys(writerGraph(defaultModel,none,79,[])),["writer"]);
+}
+const own = "Use short sentences. Add headings. {IDEA}";
+for (const template of [instructions,"Use a wide shot. {IDEA}"]) {
+  const prompt = instructionText(template,"A robot pivots.",10,2,own);
+  assert.ok(prompt.includes("The second image is the last frame."));
+  assert.ok(prompt.includes(own));
+  assert.ok(prompt.indexOf("A robot pivots.") < prompt.indexOf(own));
+  const rules = prompt.slice(prompt.indexOf(own)+own.length);
+  assert.ok(rules.includes("take priority"));
+  assert.ok(rules.includes("One paragraph, no headings, only the text."));
+  assert.ok(rules.endsWith("Always write the text in English.\n\nText:"));
 }
 assert.ok(instructionText("Custom {IDEA}","{SECONDS} $&",5,0).endsWith("{SECONDS} $&"));
 const raw = process.argv[2] ? readFileSync(process.argv[2],"utf8") :
