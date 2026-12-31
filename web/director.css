@@ -59,6 +59,16 @@ input {font:inherit; font-size:14px; color:inherit; background:#10141c; border:1
 .seed input {flex:1}
 .seed button,.presets button,.adapter button,.presets select {margin:0; white-space:nowrap}
 .presets select,.presets input {flex:1; min-width:0; padding:8px}
+.community {display:flex; flex-wrap:wrap; gap:12px; margin-top:12px; font-size:13px}
+.community a {color:#8ee4ce}
+.writer select,.presets select {
+  min-width:0; max-width:100%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+  appearance:none; padding-right:32px;
+  background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);
+  background-position:right 16px center,right 10px center;
+  background-size:6px 6px; background-repeat:no-repeat;
+}
+@media(forced-colors:active) {.writer select,.presets select {appearance:auto; background-image:none}}
 main>div:has(.moments) {min-width:170px}
 .ending,.moments {font-size:14px; padding-top:7px; margin-top:7px; overflow-wrap:anywhere}
 main>div:has(details[open]) {position:static}

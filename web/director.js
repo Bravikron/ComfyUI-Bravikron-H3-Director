@@ -839,6 +839,11 @@ function director(t) {
   el(details,"summary",t.models);
   const fields = el(details,"div");
   const refresh = el(details,"button",t.refresh);
+  const community = el(more,"div","","community");
+  const repository = "https://github.com/Bravikron/ComfyUI-Bravikron-H3-Director";
+  for (const [label,url] of [["Discussions",repository+"/discussions"],["Star on GitHub",repository]]) {
+    Object.assign(el(community,"a",label),{href:url,target:"_blank",rel:"noopener noreferrer"});
+  }
   function original(saved) {
     // Earlier files used fixed dimensions and did not store the control names.
     const {steps,sampler,scheduler,sigmas,id,lastFrame,width,height,length,fps,crop,
