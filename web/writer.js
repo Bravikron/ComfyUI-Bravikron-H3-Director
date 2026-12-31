@@ -28,6 +28,17 @@ export function createWriter({ui,el,t,action,read,write,uuid,current,models}) {
   const select = el(el(panel,"label","Model"),"select");
   const download = el(panel,"button","Download Qwen3-VL 4B in Models");
   const hint = el(panel,"div","","hint");
+  const personal = el(panel,"details");
+  el(personal,"summary","Your own instructions");
+  const extra = el(personal,"textarea");
+  extra.setAttribute("aria-label","Your own instructions");
+  extra.rows = 3;
+  extra.value = read(".writerExtra") || "";
+  extra.oninput = () => write(".writerExtra",extra.value);
+  el(personal,"button","Reset").onclick = () => {
+    extra.value = "";
+    extra.oninput();
+  };
   const advanced = el(panel,"details");
   el(advanced,"summary","Advanced");
   const template = el(el(advanced,"label","Instructions"),"textarea");
@@ -52,7 +63,7 @@ export function createWriter({ui,el,t,action,read,write,uuid,current,models}) {
     const waiting = !!pending;
     hint.textContent = row && !row.vision ? "Text only. This model cannot see photos." : "";
     select.disabled = waiting || !rows.length;
-    idea.disabled = advanced.inert = result.disabled = waiting;
+    idea.disabled = personal.inert = advanced.inert = result.disabled = waiting;
     download.disabled = waiting;
     generate.disabled = waiting || !row || !idea.value.trim();
     generate.textContent = waiting ? "Writing…" : generated ? "Try again" : "Write";
@@ -118,7 +129,7 @@ export function createWriter({ui,el,t,action,read,write,uuid,current,models}) {
       const s = current();
       const images = vision ? [s.photo,s.lastFrame].filter(Boolean) : [];
       const seconds = s.expert?.length == null ? s.seconds : +(s.length/s.fps).toFixed(3);
-      const prompt = instructionText(template.value.trim() || instructions,idea.value.trim(),seconds,images.length);
+      const prompt = instructionText(template.value.trim() || instructions,idea.value.trim(),seconds,images.length,extra.value);
       seed = seed == null ? crypto.getRandomValues(new Uint32Array(1))[0] : (seed+1) >>> 0;
       let text;
       if (provider === "ComfyUI") {
