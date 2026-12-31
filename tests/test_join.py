@@ -110,6 +110,48 @@ class TestJoin(unittest.TestCase):
                 self.assertEqual(flash, 36-expected)
                 self.assertLessEqual(abs(48000 + np.argmax(abs(audio[48000:])) - flash*2000), 1)
 
+    def test_slow_continue_motion(self):
+        y, x = np.mgrid[-80:80, -128:128]
+
+        def compressed(kind, step):
+            # Encode independently so inter-frame prediction cannot freeze a small move.
+            if kind == "zoom":
+                u, v = x / (1 + step), y / (1 + step)
+            else:
+                u, v = x - step, y
+            pattern = (128 + 38*np.sin(u*.19) + 32*np.cos(v*.22)
+                       + 3*np.sin(u*1.1 + v*1.3))
+            rgb = np.repeat(np.rint(pattern).astype(np.uint8)[:, :, None], 3, axis=2)
+            path = self.root / "motion.mp4"
+            with av.open(str(path), "w") as out:
+                track = media.video_track(out, 256, 160, 24, 14)
+                media.emit(out, track, rgb, 0)
+                for packet in track.encode(None):
+                    out.mux(packet)
+            return images(path)[0]
+
+        def video_frame(rgb):
+            return av.VideoFrame.from_ndarray(rgb, format="rgb24")
+
+        rng = np.random.default_rng(42)
+        for kind, steps in (("pan", (.23, .32, .54)), ("zoom", (.0025, .0035, .0063))):
+            for target, step in zip((1.1, 1.5, 2.5), steps):
+                before, last = (compressed(kind, t) for t in (-step, 0))
+                delta = last.astype(np.float32) - before
+                delta -= np.median(delta, axis=(0, 1))
+                motion = np.sqrt(join.block_energy(delta).mean())
+                self.assertAlmostEqual(float(motion), target, delta=.09)
+                end = [video_frame(before), video_frame(last)]
+                moving = [video_frame(compressed(kind, i*step)) for i in range(1, 4)]
+                # Small independent rounding errors on the repeated frames.
+                copies = [video_frame(last + rng.integers(0, 3, last.shape, dtype=np.uint8))
+                          for _ in range(2)]
+                for count in range(3):
+                    with self.subTest(kind=kind, motion=target, copies=count):
+                        opening = copies[:count] + moving
+                        dropped, _ = join.repeats(end, opening, len(opening))
+                        self.assertEqual(dropped, count)
+
     def test_long_continue_chain(self):
         a = self.make("longA", frames=345)
         b = self.make("longB", a.name, frames=243, sound=False)

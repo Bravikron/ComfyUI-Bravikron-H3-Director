@@ -58,13 +58,16 @@ def duplicate(a, b, shift=None, motion=0):
     if np.abs(shift).max() > 8:
         return False
     delta -= shift
-    # RGB conversion can round flat areas in opposite directions.
-    if motion and np.abs(delta).max() <= 2:
-        return True
     energy = block_energy(delta)
     # Lossy Pika repeats reached 3.50 RMS, versus 7.47+ for resumed motion.
     # Relax only for changes small relative to motion at the end of A.
-    if motion and energy.mean() <= min(3.75, motion * 0.4) ** 2:
+    if motion:
+        # A slow pan or zoom can also pass the still-scene test below.
+        if energy.mean() > min(3.75, motion * 0.4) ** 2:
+            return False
+        # RGB conversion can round flat areas in opposite directions.
+        if np.abs(delta).max() <= 2:
+            return True
         return bool(energy.max() <= 36 ** 2 and energy.mean() <= 0.56 ** 2 * np.mean(delta ** 2))
     # The Voice Continue seam measures 1.87 RMS. Reject localized motion
     # and coherent changes that survive averaging, even at low global RMS.
