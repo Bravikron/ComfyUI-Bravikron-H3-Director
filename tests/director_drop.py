@@ -229,14 +229,19 @@ with sync_playwright() as pw:
     width.fill("1216")
     width.press("Enter")
     assert values() == ["1088","928"]
-    assert size_note.text_content() == "Adjusted Width 1216 → 1088 · Height 1024 → 928"
+    pixels = "The clip can be at most 1.03 MP."
+    multiple = "Sizes must be multiples of 32."
+    ratio = "The long side can be at most about 2.3 times the short side."
+    bounds = "Each side must be between 320 and 1344."
+    assert size_note.text_content() == f"Adjusted Width 1216 → 1088 · Height 1024 → 928. {pixels}"
     width.press("ArrowUp")
     width.press("ArrowUp")
     width.press("ArrowDown")
     assert values() == ["1089","928"]
     width.press("Tab")
     height.press("Tab")
-    assert values() == ["1088","928"] and "1089 → 1088" in size_note.text_content()
+    assert values() == ["1088","928"]
+    assert size_note.text_content() == f"Adjusted Width 1089 → 1088. {multiple}"
     width.fill("")
     height.fill("")
     height.press("e")
@@ -247,7 +252,17 @@ with sync_playwright() as pw:
     assert values() == ["9999","9999"]
     height.press("Enter")
     assert values() == ["1024","992"]
-    assert size_note.text_content() == "Adjusted Width 9999 → 1024 · Height 9999 → 992"
+    assert size_note.text_content() == f"Adjusted Width 9999 → 1024 · Height 9999 → 992. {pixels} {bounds}"
+    for w,h,message in [
+        ("288","640",f"Width 288 → 320. {bounds}"),
+        ("1376","672",f"Width 1376 → 1344. {bounds}"),
+        ("352","1216",f"Height 1216 → 800. {ratio}"),
+        ("1216","354",f"Width 1216 → 800 · Height 354 → 352. {multiple} {ratio}"),
+    ]:
+        width.fill(w)
+        height.fill(h)
+        height.press("Enter")
+        assert size_note.text_content() == "Adjusted " + message
     sizes.nth(1).click()
     print("Custom size in both orders, Tab, Enter, arrows, invalid and oversized inputs OK")
     run("""() => {

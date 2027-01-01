@@ -20,7 +20,8 @@ export const modes = {
 const samplers = ["res_multistep","lcm","euler","euler_ancestral","heun","dpmpp_2m","dpmpp_2m_sde","ddim"];
 const schedulers = ["simple","beta","normal","karras","exponential","sgm_uniform","ddim_uniform"];
 const clamp = (x,lo,hi) => Math.min(hi,Math.max(lo,x));
-const snap = n => 32 * Math.round(clamp(n,320,1344)/32);
+const boundSide = n => clamp(n,320,1344);
+const snap = n => 32 * Math.round(boundSide(n)/32);
 const maxFrames = 345;
 export const maxSeconds = maxFrames/24;
 export const supportedFrames = frames => clamp(Math.round((frames-5)/17)*17+5,73,maxFrames);
@@ -43,7 +44,7 @@ function defaults(d) {
   return {...modes[d.mode],width,height,length,shift_video:12,shift_audio:3};
 }
 
-export function settings(d) {
+export function settings(d,sizeReasons) {
   const base = defaults(d);
   const config = {...base,...d.expert};
   const e = d.expert || {};
@@ -59,6 +60,13 @@ export function settings(d) {
     }
     config.width = Math.min(w,Math.floor(h*7/96)*32);
     config.height = Math.min(h,Math.floor(w*7/96)*32);
+    if (sizeReasons) {
+      const sides = [e.width ?? base.width,e.height ?? base.height];
+      if (sides.some(n => boundSide(n) !== snap(n))) sizeReasons.push("sizeMultiple");
+      if (config.width !== w || config.height !== h) sizeReasons.push("sizeRatio");
+      if (scale < 1) sizeReasons.push("sizePixels");
+      if (sides.some(n => boundSide(n) !== n)) sizeReasons.push("sizeRange");
+    }
   }
   config.length = supportedFrames(config.length);
   config.steps = clamp(Math.round(config.steps),1,100);
@@ -186,10 +194,12 @@ export function profileControls({t,more,custom,draft,el,request,render,save,read
       const value = inputs[key].valueAsNumber;
       requested[key] = Number.isFinite(value) ? value : before[key];
     }
-    const actual = settings({...draft,expert:{...draft.expert,...requested}});
+    const reasons = [];
+    const actual = settings({...draft,expert:{...draft.expert,...requested}},reasons);
     const changes = sizeFields.filter(key => requested[key] !== actual[key])
       .map(key => t["field_"+key]+" "+requested[key]+" → "+actual[key]);
-    sizeNote.textContent = changes.length ? t.adjusted+" "+changes.join(" · ") : "";
+    sizeNote.textContent = changes.length
+      ? t.adjusted+" "+changes.join(" · ")+". "+reasons.map(key => t[key]).join(" ") : "";
     draft.expert = {...draft.expert,width:actual.width,height:actual.height};
     save(); render();
   }
