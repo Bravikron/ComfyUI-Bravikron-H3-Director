@@ -66,7 +66,7 @@ Stop ComfyUI before updating. Use the same method you used to install Director.
 
 Your clips stay in `output/H3/Director`. Photos stay in `input/H3Director`, and models stay in your ComfyUI model folders. Presets stay in the same browser profile at the same ComfyUI address. Keep the browser’s site data.
 
-Start ComfyUI again. Open its page and press **Ctrl+F5**.
+After updating, restart ComfyUI and press Ctrl+F5.
 
 ## What you need
 
