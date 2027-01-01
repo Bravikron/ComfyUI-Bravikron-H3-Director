@@ -17,6 +17,15 @@ const draft = {mode:"pika",gpu:12,format:"9:16",size:"medium",seconds:5,expert:{
   assert.doesNotMatch(g[10].inputs.prompt,/Picture/);
   assert.equal(g.tail.inputs.batch_index,-22);
   assert.deepEqual(g.guide.inputs.audio,["sound",0]);
+  for (const [format,width,height] of [["9:16",576,1024],["16:9",1024,576]]) {
+    const shot = graph(settings({...c,format}));
+    assert.deepEqual([shot[10].inputs.width,shot[10].inputs.height],[width,height]);
+    assert.deepEqual(shot.guide.inputs.image,["tail",0]);
+    assert.deepEqual(shot.guide.inputs.latent,["10",1]);
+    assert.deepEqual(shot.moment0Crop.inputs,{image:["moment0Load",0],
+      upscale_method:"lanczos",crop:"center",width,height});
+    assert.equal(Object.values(shot).filter(n=>n.class_type==="ImageScale").length,1);
+  }
   assert.deepEqual(g.moment0.inputs.positive,["guide",0]);
   assert.equal(g.moment0.inputs.frame_idx,46);
   assert.equal(g.trim.inputs.length,124);

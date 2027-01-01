@@ -467,6 +467,8 @@ export function graph(s,type) {
     chain.size = node("GetImageSize",{image:["parts",0]});
     chain.start = node("ComfyMathExpression",{expression:"(a - "+offset+") / "+s.fps,"values.a":["size",2]});
     chain.sound = node("TrimAudioDuration",{audio:["parts",1],start_index:["start",0],duration:offset/s.fps});
+    // H3 center-crops the whole batch to the latent size with Lanczos.
+    // Avoid a second resize even if the user switches aspect ratio.
     chain.guide = node("MiniMaxH3AddGuide",{positive:conditioning,latent,vae:["1",0],audio_vae:["2",0],
       image:["tail",0],audio:["sound",0],frame_idx:0});
     conditioning = ["guide",0];
