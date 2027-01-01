@@ -14,7 +14,7 @@ async function local(body,signal) {
   return result;
 }
 
-export function createWriter({ui,el,t,action,read,write,remove,uuid,current,models}) {
+export function createWriter({ui,el,t,minimize,action,read,write,remove,uuid,current,models}) {
   const label = action.parentElement;
   const launch = el(label.parentElement,"button","Write with AI","insert");
   const undo = el(label.parentElement,"button","Undo","insert");
@@ -22,7 +22,7 @@ export function createWriter({ui,el,t,action,read,write,remove,uuid,current,mode
   undo.hidden = true;
   const panel = el(ui,"dialog","","upscaleOptions writer");
   panel.setAttribute("aria-label",launch.textContent);
-  el(panel,"strong",launch.textContent);
+  minimize(el(panel,"strong",launch.textContent));
   const idea = el(el(panel,"label","Your idea"),"textarea");
   idea.rows = 3;
   idea.placeholder = "Describe what happens in any language.";

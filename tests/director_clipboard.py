@@ -72,6 +72,15 @@ with sync_playwright() as pw:
     }""")
     page.wait_for_function("!ui.querySelector('.textTools button').disabled")
     assert page.evaluate("unchanged()")
+    page.locator("header .minimize").click()
+    assert page.evaluate("!document.querySelector(':modal') && unchanged()")
+    assert page.evaluate("""() => {
+      const canvas = app.canvas.canvas;
+      const r = canvas.getBoundingClientRect();
+      return document.elementsFromPoint(r.left+r.width/2,r.top+r.height/2).includes(canvas)
+        && !canvas.closest('[inert]');
+    }""")
+    page.locator("body > button").filter(has_text="Director").click()
     exercise(page, page.locator("main section textarea").first, "Action")
     # Only supply the writer result. Clipboard, graph, selection and UI are real.
     page.route("**/api/bravikron/h3-director/writer", lambda route: route.fulfill(json=[

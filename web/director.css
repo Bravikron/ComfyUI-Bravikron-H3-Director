@@ -8,7 +8,8 @@ button,summary {cursor:pointer; font-weight:600}
 button:disabled {opacity:.48; cursor:default}
 button:hover:enabled,textarea:focus,select:focus {border-color:#79dcca}
 .primary {background:#8ee4ce; color:#102722; border-color:transparent; padding-inline:24px}
-.close {background:none; border:none; font-size:23px; padding:0 6px}
+.writer .minimize {float:right}
+.minimize,.close {background:none; border:none; font-size:23px; padding:0 6px}
 main {align-items:flex-start; gap:24px; padding-block:14px}
 .photo {position:relative; overflow:hidden; width:246px; aspect-ratio:448/800; border:1px dashed #7a8b9e; background:#10141c; color:#bcd3de}
 img {position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:center}

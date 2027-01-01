@@ -13,7 +13,7 @@ labels = json.loads((WEB / "en.json").read_text(encoding="utf-8"))
 API = """
 window.uploads = [];
 export const api = {
-  apiURL: s => s, addEventListener() {},
+  apiURL: s => s, addEventListener(name,fn) { if (name==='progress') window.reportStep=fn; },
   async fetchApi(path, opts) {
     if (path.endsWith("/writer")) return Response.json(window.writerModels || []);
     if (path === "/queue") return Response.json({
@@ -515,6 +515,35 @@ with sync_playwright() as pw:
       showDirector();
     }""")
     wait("ui.querySelector('footer').textContent === " + json.dumps(labels["running"]))
+    snapshot = run("draft()")
+    run("""async () => {
+      const {app} = await import('/scripts/app.js');
+      launcher.graph = app.rootGraph = {getNodeById:()=>launcher};
+      launcher.inputs = [{name:'prompt',link:1}];
+      const box = ui.host.parentElement;
+      box.scrollTop = 90;
+      window.savedTop = box.scrollTop;
+      ui.querySelector('header .minimize').click();
+      app.rootGraph = {getNodeById:()=>null};
+      window.outside = document.body.appendChild(document.createElement('input'));
+      outside.onpaste = e => { window.pasted = true; e.preventDefault(); };
+      outside.ondrop = e => { window.dropped = true; e.preventDefault(); };
+    }""")
+    assert run("savedTop>0 && !document.querySelector(':modal')")
+    page.locator("body > input").click()
+    page.keyboard.type("sg")
+    page.keyboard.press("Control+v")
+    run("""() => {
+      const dt = new DataTransfer(); dt.items.add(files.p);
+      outside.dispatchEvent(new DragEvent('drop',{dataTransfer:dt,bubbles:true,cancelable:true}));
+      reportStep({detail:{node:13,prompt_id:'active',value:3,max:6}});
+    }""")
+    assert run("outside.value==='sg' && pasted && dropped")
+    page.get_by_role("button", name="Director · 50%", exact=True).click()
+    assert run("ui.host.parentElement.scrollTop===savedTop && ui.querySelector('.textTools').hidden")
+    assert run("draft()") == snapshot
+    run("outside.remove(); window.leaks=0")
+    print("Minimized progress, workflow change, outside keys/paste/drop, scroll and draft OK")
     run("ui.querySelector('.newClip').click()")
     assert run("!ui.querySelector('.meter').hidden && !ui.querySelector('.empty').hidden")
     run("ui.querySelector('.clearNotice button').click()")
@@ -608,8 +637,12 @@ with sync_playwright() as pw:
       const area=w.querySelector('textarea');
       area.value='A woman passes a book.'; area.oninput();
       clickButton('Write');
+      w.querySelector('.minimize').click();
     }""")
+    assert run("!document.querySelector(':modal')")
     wait("w.querySelector(':scope > label:last-of-type > textarea').value==='Generated 1'")
+    page.locator("body > button").click()
+    assert run("w.open && w.querySelector('textarea').value==='A woman passes a book.'")
     assert run("submissions[0].first.inputs.image.endsWith('continued.png')")
     extra = page.locator('.writer textarea[aria-label="Your own instructions"]')
     assert extra.is_hidden() and extra.input_value() == ""

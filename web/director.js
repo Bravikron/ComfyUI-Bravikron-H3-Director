@@ -146,6 +146,41 @@ function director(t) {
   loraError.setAttribute("role","alert");
   const make = el(head,"button",t.make,"primary");
   const stop = el(head,"button",t.stop);
+  const dock = el(document.body,"button","Director");
+  dock.hidden = true;
+  Object.assign(dock.style,{position:"fixed",right:"18px",bottom:"18px",zIndex:"2147483646",
+    background:"#1b202b",color:"#8ee4ce",border:"1px solid #8ee4ce",borderRadius:"10px",
+    padding:"9px 14px",cursor:"pointer",font:"600 14px system-ui"});
+  let suspended;
+  function minimize(parent) {
+    const button = el(parent,"button","−","minimize");
+    button.title = t.minimize;
+    button.setAttribute("aria-label",t.minimize);
+    button.onclick = () => {
+      const panel = ui.querySelector("dialog[open]");
+      suspended = {top:box.scrollTop,panel,innerTop:panel?.scrollTop};
+      panel?.close();
+      player.pause();
+      dock.hidden = false;
+      box.close();
+    };
+  }
+  function resume() {
+    const {top,panel,innerTop,text} = suspended;
+    suspended = null;
+    dock.hidden = true;
+    const graph = app.rootGraph || app.graph;
+    if (launcher && graph && (launcher.graph !== graph ||
+        (graph.getNodeById && graph.getNodeById(launcher.id) !== launcher))) launcher = null;
+    syncText();
+    box.showModal();
+    resizeAction();
+    if (panel) { panel.showModal(); panel.scrollTop = innerTop; }
+    box.scrollTop = top;
+    if (text) applyText(text);
+  }
+  dock.onclick = resume;
+  minimize(head);
   const close = el(head,"button","×","close");
   close.title = t.close;
   close.setAttribute("aria-label",t.close);
@@ -450,7 +485,10 @@ function director(t) {
     update();
     try {
       const text = await getText(task,launcher,type,t);
-      if (!task.cancelled && box.open) applyText(text);
+      if (!task.cancelled) {
+        if (suspended) suspended.text = text;
+        else if (box.open) applyText(text);
+      }
     } catch (e) {
       if (!task.cancelled) textNote.textContent = (e.message || t.textLost).trim().slice(0,200);
     } finally {
@@ -894,6 +932,7 @@ function director(t) {
   }
   let job = read(".job"), busy = false, loaded = false, stopping = false;
   const library = createLibrary({t,el,main,ui,read,write,request,fail:e=>fail(e),restore,continueClip,submit,
+    onProgress:percent => { dock.textContent = percent == null ? "Director" : "Director · "+percent+"%"; },
     clearError:() => { error.textContent = ""; },
     remember:profile.remember,isBusy:() => !!job || !!textTask || busy || !loaded});
   const status = el(left,"footer");
@@ -912,7 +951,7 @@ function director(t) {
   const explainError = message => /out of memory|outofmemory|memoryerror|\boom\b|allocation on device|cannot allocate memory|not enough memory/i.test(message)
     ? t.memoryError+"\n"+message : message;
   const fail = e => { error.textContent = t.error + "\n" + explainError(e.message); };
-  const writer = createWriter({ui,el,t,action:areas.action,read,write,remove:name=>localStorage.removeItem(key+name),
+  const writer = createWriter({ui,el,t,minimize,action:areas.action,read,write,remove:name=>localStorage.removeItem(key+name),
     uuid,current:()=>settings(draft),
     models:()=>{ revealModels(); details.scrollIntoView({block:"start"}); }});
   const selects = {};
@@ -1236,7 +1275,7 @@ function director(t) {
     update();
   }
   async function check(id) {
-    if (!id || id !== job || !box.open) return;
+    if (!id || id !== job || (!box.open && !suspended)) return;
     clearTimeout(timer);
     try {
       const q = await request("/queue");
@@ -1275,7 +1314,7 @@ function director(t) {
       }
     } catch(e) { fail(e); }
     finally {
-      if (id === job && box.open) {
+      if (id === job && (box.open || suspended)) {
         clearTimeout(timer);
         timer = setTimeout(() => check(id),read(".submitted")?.up ? 750 : 2200);
       }
@@ -1431,12 +1470,20 @@ function director(t) {
     update();
     if (!submitting) await cancelGroup();
   };
-  box.onclose = () => { writer.close(); stopText(); player.pause(); clearTimeout(timer); library.close(); };
+  box.onclose = () => {
+    if (suspended || box.open) return;
+    writer.close(); stopText(); player.pause(); clearTimeout(timer); library.close();
+  };
   render(); preview(); previewLast();
   save(); update();
   profile.detect();
   return (node,incoming) => {
     launcher = node;
+    if (suspended) {
+      resume();
+      applyText(incoming);
+      return;
+    }
     syncText();
     if (!box.open) box.showModal();
     applyText(incoming);

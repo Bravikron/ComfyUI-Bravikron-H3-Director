@@ -9,7 +9,7 @@ export function clipStats(item,render,video) {
     elapsed >= 0 && Math.floor(elapsed/60)+":"+String(elapsed%60).padStart(2,"0")].filter(Boolean).join(" · ");
 }
 
-export function createLibrary({t,el,main,ui,read,write,request,fail,clearError,restore,continueClip,submit,isBusy,remember}) {
+export function createLibrary({t,el,main,ui,read,write,request,fail,clearError,restore,continueClip,submit,isBusy,remember,onProgress}) {
   const isAI = item => item?.upscale?.method === "ai" || !!item?.upscale?.dit;
   const badge = item => t.hd + " · " + (isAI(item) ? (item.upscale.strength ?? 100)+"%" : t.quick);
   // "Name", or "Name 2" when the saved file has a number.
@@ -359,10 +359,11 @@ export function createLibrary({t,el,main,ui,read,write,request,fail,clearError,r
   };
   function show() {
     meter.hidden = !progress;
-    if (!progress) { bar.value = 0; stats.textContent = ""; return; }
+    if (!progress) { onProgress?.(null); bar.value = 0; stats.textContent = ""; return; }
     const {value,max,start,end,up,done} = progress;
     const percent = done ? 100 : max ? Math.min(99,Math.floor(value*100/max)) : 0;
     bar.value = percent;
+    onProgress?.(percent);
     if (up && done) {
       stats.textContent = start != null && end != null
         ? t.finished+" · "+duration(end-start) : t.finished;
