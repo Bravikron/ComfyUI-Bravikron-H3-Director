@@ -103,12 +103,16 @@ def repeats(end, opening, total):
     return count, shift
 
 
-def correction(a, b):
+def correction(a, b, guided=False):
     # Robust paired channel offsets. Motion increases dispersion, reducing confidence.
     stride = max(1, min(a.shape[:2]) // 256)
     delta = (a[::stride, ::stride].astype(np.float32) - b[::stride, ::stride]).reshape(-1, 3)
     shift = np.median(delta, axis=0)
     spread = np.median(np.abs(delta - shift), axis=0)
+    if guided and np.abs(shift).max() <= 2 and spread.max() <= 3:
+        # Keep small brightness changes that a channel median rounds away.
+        # Limit the contribution of moving edges and avoid a new color cast.
+        return np.full(3, np.clip(delta, -4, 4).mean(), dtype=np.float32)
     return np.divide(shift * np.abs(shift), np.abs(shift) + spread,
                      out=np.zeros_like(shift), where=shift != 0)
 
@@ -249,14 +253,14 @@ def pause_edges(path, fps):
             still_run(tail[::-1], audio[:, ::-1], fps))
 
 
-def pause_cuts(paths, fps):
+def pause_cuts(paths, fps, guided=()):
     target = ceil(fps * Fraction(2, 5))
     guard = ceil(fps / 5)
     _, end, total, _, left = pause_edges(paths[0], fps)
     cuts = []
     for path in paths[1:]:
         opening, next_end, frames, head, tail = pause_edges(path, fps)
-        dropped, _ = repeats(end, opening, frames)
+        dropped = 0 if path in guided else repeats(end, opening, frames)[0]
         right = max(0, head - dropped)
         # Protect speech on either side, reserve a shared pause and never
         # spend the same still frames twice in a short middle clip.
@@ -270,7 +274,7 @@ def pause_cuts(paths, fps):
     return cuts
 
 
-def export(paths, dest, shape, video_track, emit, cuts, shorten):
+def export(paths, dest, shape, video_track, emit, cuts, shorten, guided=()):
     width, height, fps = shape
     index = 0
     end = deque(maxlen=2)
@@ -297,7 +301,7 @@ def export(paths, dest, shape, video_track, emit, cuts, shorten):
                 first = opening[0]
                 frames = chain(opening[1:], frames)
                 start = (first.pts or 0) * track.time_base
-                dropped, shift = repeats(end, opening, track.frames) if end else (0, None)
+                dropped, shift = repeats(end, opening, track.frames) if end and path not in guided else (0, None)
                 previous = end
                 end = deque(maxlen=2)
                 begin = index
@@ -313,7 +317,7 @@ def export(paths, dest, shape, video_track, emit, cuts, shorten):
                 audio = soundtrack(path, start, clock(begin + length) - clock(begin) + skip)
                 if previous:
                     if not dropped:
-                        shift = correction(previous[-1].to_ndarray(format="rgb24"), rgb)
+                        shift = correction(previous[-1].to_ndarray(format="rgb24"), rgb, path in guided)
                     seams.append({"frame": begin, "sample": clock(begin), "dropped": bool(dropped),
                                   "droppedFrames": dropped,
                                   "offsetRGB": shift.tolist()})
@@ -324,6 +328,10 @@ def export(paths, dest, shape, video_track, emit, cuts, shorten):
                 audio = audio[:, skip:]
                 keep = min(FADE, audio.shape[1])
                 tail = audio[:, -keep:].copy()
+                # Fixed thresholds let a fractional offset fade without a
+                # synchronized one-level jump across the whole picture.
+                thresholds = (np.random.default_rng(0).random((height, width, 1), dtype=np.float32)
+                              if path in guided else None)
                 for i in range(length):
                     if i:
                         frame = next(frames, None)
@@ -338,7 +346,10 @@ def export(paths, dest, shape, video_track, emit, cuts, shorten):
                     if shift is not None:
                         # One estimate per seam, with zero slope at both ends.
                         weight = (1 + cos(pi * i / max(1, length - 1))) / 2
-                        rgb = np.clip(np.rint(rgb + weight * shift), 0, 255).astype(np.uint8)
+                        adjusted = rgb + weight * shift
+                        if thresholds is not None:
+                            adjusted += thresholds - 0.5
+                        rgb = np.clip(np.rint(adjusted), 0, 255).astype(np.uint8)
                     emit(out, video, rgb, index)
                     end.append(frame)
                     lo = clock(index) - clock(begin)

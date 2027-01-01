@@ -104,6 +104,29 @@ class TestJoin(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     media.continuation_info(*args)
 
+    def test_guided_mixed_chain(self):
+        first = self.make("first")
+        old = self.make("old", first.name)
+        new = self.make("new", old.name)
+        original = self.run_join(new)
+        data = media.record(new)
+        data["settings"]["contextFrames"] = 22
+        new.with_suffix(".json").write_text(json.dumps(data))
+        for shorten in (False, True):
+            result = self.run_join(new, shorten)
+            self.assertNotEqual(original, result)
+            seams = media.record(result)["joined"]["seams"]
+            self.assertEqual([s["droppedFrames"] for s in seams], [1, 0])
+            if not shorten:
+                self.assertEqual(len(images(result)), 71)
+
+    def test_small_guided_shift(self):
+        a = np.full((100, 100, 3), 100, np.uint8)
+        b = a.copy()
+        b[:40] -= 1
+        self.assertTrue(np.allclose(join.correction(a, b, True), 0.4))
+        self.assertTrue(np.allclose(join.correction(a, b), 0))
+
     def test_continue_repeats(self):
         moving = self.make("moving", position=lambda i: 2*i)
         still = self.make("still", x=46)

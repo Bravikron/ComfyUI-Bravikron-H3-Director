@@ -317,13 +317,16 @@ def join_clips(name, revision, shorten=False):
         if actual != shape:
             raise director_join.JoinError(TEXT["joinMismatch"].format(file=path.name,
                              expected=director_join.describe(shape), actual=director_join.describe(actual)))
-    cuts = (director_join.pause_cuts(paths, shape[2]) if shorten
+    guided = {p for p in paths[1:] if record(p)["settings"].get("contextFrames") == 22}
+    cuts = (director_join.pause_cuts(paths, shape[2], guided) if shorten
             else [director_join.Cut()] * (len(paths)-1))
     # Duplicate removal is deterministic for the same source bytes. Only
     # the actual extra cuts distinguish two requests, never the checkbox.
     key = {"version": 2, "sources": [{"file": p.name, "revision": stamp, "sha256": media_digest(p)}
                                     for p, stamp, _ in chain],
            "cuts": [list(cut) for cut in cuts]}
+    if guided:
+        key["guided"] = [p.name for p in paths if p in guided]
     existing = existing_join(key)
     if existing:
         if join_chain(name, revision) != chain:
@@ -332,7 +335,7 @@ def join_clips(name, revision, shorten=False):
     job = str(uuid4())
     temp = folder() / f".{job}.part"
     try:
-        length, seams = director_join.export(paths, temp, shape, video_track, emit, cuts, shorten)
+        length, seams = director_join.export(paths, temp, shape, video_track, emit, cuts, shorten, guided)
         if join_chain(name, revision) != chain:
             raise director_join.JoinError(TEXT["joinChain"])
         label = clean_label(paths[-1].stem + " Joined") or TEXT["joined"]
