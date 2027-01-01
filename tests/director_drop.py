@@ -131,6 +131,49 @@ def check_typing(browser, start, audio):
     print("Director capture, Latin, Cyrillic, Shift, modifiers, IME, Enter, Escape and outside keys OK")
 
 
+def check_dock_status(page, start, audio):
+    run, wait = page.evaluate, page.wait_for_function
+    for outcomes,expected in [(["ok"],"Director · Ready"), (["failed"],"Director · Error"),
+                              (["stopped"],"Director"), (["ok","ok"],"Director · Ready"),
+                              (["failed","ok"],"Director · Error"), (["ok","stopped"],"Director")]:
+        page.reload()
+        run("""async outcomes => {
+          const {api} = await import('/scripts/api.js');
+          const original = api.fetchApi;
+          const batch = outcomes.map((_,i)=>({id:'job'+i,steps:6,count:outcomes.length,index:i+1}));
+          const key = "BravikronH3Director.v1./.";
+          for (const [k,v] of Object.entries({job:'job0',submitted:batch[0],batch,progress:null}))
+            localStorage.setItem(key+k, JSON.stringify(v));
+          window.pendingResults = [];
+          api.fetchApi = async (path,opts) => {
+            if (path.startsWith('/history/')) {
+              const id = path.slice(9);
+              const outcome = outcomes[Number(id.slice(3))];
+              await new Promise(resolve=>pendingResults.push(resolve));
+              const result = outcome==='ok' ? {outputs:{18:{director_file:[id+'.mp4']}}} :
+                {status:{messages:[outcome==='failed' ? ['execution_error',{exception_message:'test'}] :
+                  ['execution_interrupted',{}]]}};
+              return Response.json({[id]:result});
+            }
+            return original(path,opts);
+          };
+        }""",outcomes)
+        run(start,audio)
+        page.locator("header .minimize").click()
+        dock = page.locator("body > button")
+        for i in range(len(outcomes)):
+            wait(f"pendingResults.length==={i+1}")
+            assert dock.inner_text() == "Director · 0%"
+            run(f"pendingResults[{i}]()")
+        wait("!JSON.parse(localStorage.getItem('BravikronH3Director.v1./.job'))")
+        assert dock.inner_text() == expected
+        dock.click()
+        assert dock.text_content() == "Director"
+        page.locator("header .minimize").click()
+        assert dock.inner_text() == "Director"
+    print("Minimized Ready, Error, interruption, variations and reset on reopen OK")
+
+
 def check_clip_import(page, start, audio):
     page.reload()
     run, wait = page.evaluate, page.wait_for_function
@@ -896,6 +939,7 @@ with sync_playwright() as pw:
     check_dropdown(model)
     print("More links and narrow dropdowns OK")
     check_clip_import(page, start, audio)
+    check_dock_status(page, start, audio)
     check_typing(browser, start, audio)
     browser.close()
     print("Director file drops, validation, busy guard, row order and pickers OK")

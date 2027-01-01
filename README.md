@@ -48,7 +48,7 @@ Inside ComfyUI, check that this file exists at `custom_nodes/ComfyUI-Bravikron-H
 
 **Download all missing** in Models covers only H3. Download Qwen3-VL 4B (5.2 GB) separately in **More → Models** for Write with AI. SeedVR2 downloads are separate in **Upscale**.
 
-Click **Minimize** (−) to work in ComfyUI while Director keeps your draft and scroll position. Queued clips, renders, downloads and Write with AI keep running. Click **Director** at the bottom right to see the window again and check the clip’s progress.
+Click **Minimize** (−) to work in ComfyUI while Director keeps your draft and scroll position. Queued clips, renders, downloads and Write with AI keep running. Click **Director** near the bottom left to reopen the window. The button shows progress, then Ready after the last variation or Error if a clip fails. Stopping a clip or reopening the window clears the message.
 
 ### Five useful terms
 

@@ -1,5 +1,7 @@
 {
   "title": "Bravikron H3 Director",
+  "dockTitle": "Director",
+  "dockReady": "Ready",
   "minimize": "Minimize",
   "version": "0.13.1 beta",
   "help": "Connect a text output to prompt and run the workflow to edit it in Action. Click Make in Director to create a video.",

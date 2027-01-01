@@ -152,12 +152,19 @@ function director(t) {
   loraError.setAttribute("role","alert");
   const make = el(head,"button",t.make,"primary");
   const stop = el(head,"button",t.stop);
-  const dock = el(document.body,"button","Director");
+  const dock = el(document.body,"button",t.dockTitle);
   dock.hidden = true;
-  Object.assign(dock.style,{position:"fixed",right:"18px",bottom:"18px",zIndex:"2147483646",
+  Object.assign(dock.style,{position:"fixed",left:"76px",bottom:"18px",zIndex:"2147483646",
     background:"#1b202b",color:"#8ee4ce",border:"1px solid #8ee4ce",borderRadius:"10px",
     padding:"9px 14px",cursor:"pointer",font:"600 14px system-ui"});
-  let suspended;
+  let suspended, dockPercent = null, batchFailed = false, batchStopped = false;
+  function showDock(label="") {
+    dock.textContent = label ? t.dockTitle+" · "+label : t.dockTitle;
+  }
+  function dockProgress(percent) {
+    dockPercent = percent;
+    if (suspended && job && percent != null && percent < 100) showDock(percent+"%");
+  }
   function minimize(parent) {
     const button = el(parent,"button","−","minimize");
     button.title = t.minimize;
@@ -167,6 +174,7 @@ function director(t) {
       suspended = {top:box.scrollTop,panel,innerTop:panel?.scrollTop};
       panel?.close();
       player.pause();
+      showDock(job && dockPercent != null && dockPercent < 100 ? dockPercent+"%" : "");
       dock.hidden = false;
       box.close();
     };
@@ -175,6 +183,7 @@ function director(t) {
     const {top,panel,innerTop,text} = suspended;
     suspended = null;
     dock.hidden = true;
+    showDock();
     const graph = app.rootGraph || app.graph;
     if (launcher && graph && (launcher.graph !== graph ||
         (graph.getNodeById && graph.getNodeById(launcher.id) !== launcher))) launcher = null;
@@ -938,7 +947,7 @@ function director(t) {
   }
   let job = read(".job"), busy = false, loaded = false, stopping = false;
   const library = createLibrary({t,el,main,ui,read,write,request,fail:e=>fail(e),restore,continueClip,submit,
-    onProgress:percent => { dock.textContent = percent == null ? "Director" : "Director · "+percent+"%"; },
+    onProgress:dockProgress,
     clearError:() => { error.textContent = ""; },
     remember:profile.remember,isBusy:() => !!job || !!textTask || busy || !loaded});
   const clipPicker = el(ui,"input");
@@ -1280,6 +1289,8 @@ function director(t) {
     library.begin(entry.id);
   }
   function finish(message,problem="",file,messages) {
+    batchFailed ||= message === t.failed || message === t.unknown;
+    batchStopped ||= message === t.stopped || stopping;
     problem = explainError(problem);
     library.finish(file,messages);
     const jobId = job;
@@ -1295,6 +1306,8 @@ function director(t) {
       }
       write(".batch",null);
     }
+    if (suspended) showDock(batchFailed ? t.error : batchStopped ? "" : t.dockReady);
+    batchFailed = batchStopped = false;
     job = null;
     if (read(".job") === jobId) write(".job",null);
     stopping = false;
@@ -1468,6 +1481,8 @@ function director(t) {
           library.finish();
         } else stopping = true;
         status.textContent = t.failed;
+        batchFailed = !!job;
+        if (suspended) showDock(t.error);
       }
       fail(e);
     } finally {

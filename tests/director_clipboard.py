@@ -80,7 +80,19 @@ with sync_playwright() as pw:
       return document.elementsFromPoint(r.left+r.width/2,r.top+r.height/2).includes(canvas)
         && !canvas.closest('[inert]');
     }""")
-    page.locator("body > button").filter(has_text="Director").click()
+    dock = page.locator("body > button").filter(has_text="Director")
+    for width,height in [(900,680),(1920,1080),(1280,720)]:
+        page.set_viewport_size({"width":width,"height":height})
+        page.wait_for_timeout(350)
+        assert dock.evaluate("""button => {
+          const a = button.getBoundingClientRect();
+          const controls = [...document.querySelectorAll('button,.minimap-main-container')]
+            .filter(e=>e!==button).map(e=>e.getBoundingClientRect()).filter(b=>b.width && b.height);
+          return controls.some(b=>b.right>innerWidth-100 && b.bottom>innerHeight-100)
+            && controls.every(b=>a.right<=b.left || b.right<=a.left || a.bottom<=b.top || b.bottom<=a.top);
+        }""")
+    print("Minimized button clear of ComfyUI controls at three viewport sizes")
+    dock.click()
     exercise(page, page.locator("main section textarea").first, "Action")
     # Only supply the writer result. Clipboard, graph, selection and UI are real.
     page.route("**/api/bravikron/h3-director/writer", lambda route: route.fulfill(json=[
