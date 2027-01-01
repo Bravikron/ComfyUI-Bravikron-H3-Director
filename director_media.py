@@ -369,6 +369,43 @@ async def join(request):
         return web.json_response({"error": TEXT["joinFailed"]}, status=409)
 
 
+def continuation_info(name, revision, job=None):
+    """Check the selected Director file before building a LoadVideo graph."""
+    path = source(name)
+    data = record(path)
+    if (folder().resolve() != Path(folder_paths.get_output_directory()).resolve() / "H3" / "Director"
+            or str(path.stat().st_mtime_ns) != revision or not data or data.get("joined")
+            or (job and data["settings"].get("id") != job)):
+        raise ValueError(TEXT["noSource"])
+    with director_join.av.open(str(path), format="mp4") as container:
+        track = container.streams.video[0]
+        if track.average_rate != 24 or not 22 <= track.frames <= 345 or not container.streams.audio:
+            raise ValueError(TEXT["noSource"])
+        count = track.frames
+    # Match TrimAudioDuration's decoded sample clock. Ignore codec noise,
+    # but preserve short sounds in either channel (20 ms RMS, -50 dBFS).
+    import numpy as np
+    rate = director_join.RATE
+    audio = director_join.soundtrack(path, 0, count * rate // 24)[:, -22 * rate // 24:]
+    window = rate // 50
+    padded = np.pad(audio, ((0, 0), (0, -audio.shape[1] % window)))
+    quiet = bool(np.mean(padded.reshape(-1, window)**2, axis=1).max() < 1e-5)
+    digest = media_digest(path)
+    if str(path.stat().st_mtime_ns) != revision:
+        raise ValueError(TEXT["noSource"])
+    return {"quiet": quiet, "digest": digest}
+
+
+@routes.post(BASE + "/continuation")
+async def continuation(request):
+    try:
+        data = await request.json()
+        info = await asyncio.to_thread(continuation_info, data["file"], data["revision"], data.get("id"))
+    except (OSError, ValueError, KeyError, TypeError, IndexError, director_join.av.FFmpegError):
+        info = None
+    return web.json_response(info)
+
+
 def final_frame(name, revision):
     import av
     from io import BytesIO

@@ -86,6 +86,17 @@ class TestJoin(unittest.TestCase):
     def run_join(self, clip, shorten=False):
         return media.join_clips(clip.name, str(clip.stat().st_mtime_ns), shorten)[0]
 
+    def test_continuation_info(self):
+        for name, options, quiet in [("voice", {}, False), ("quiet", {"noise": True}, True),
+                                     ("early", {"frames": 48}, True)]:
+            path = self.make(name, **options)
+            stamp = str(path.stat().st_mtime_ns)
+            info = media.continuation_info(path.name, stamp)
+            self.assertEqual(info, {"quiet": quiet, "digest": media.media_digest(path)})
+            for args in [(path.name, "old"), (path.name, stamp, "other"), ("../bad.mp4", stamp)]:
+                with self.assertRaises(ValueError):
+                    media.continuation_info(*args)
+
     def test_continue_repeats(self):
         moving = self.make("moving", position=lambda i: 2*i)
         still = self.make("still", x=46)
