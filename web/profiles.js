@@ -25,7 +25,24 @@ const snap = n => 32 * Math.round(boundSide(n)/32);
 const maxFrames = 345;
 export const maxSeconds = maxFrames/24;
 export const supportedFrames = frames => clamp(Math.round((frames-5)/17)*17+5,73,maxFrames);
-export const memoryWarning = s => s.gpu <= 16 && (s.expert?.length != null ? s.length/s.fps : s.seconds) > 7;
+const lead = 22;
+// Lengths are 5 + 17n. A 22-frame guide needs two more blocks.
+const extra = Math.ceil(lead/17)*17;
+export function fallback(s) {
+  const c = s.continuation;
+  if (!c) return "";
+  if (!s.photo || c.photo !== s.photo) return "changedPhoto";
+  if (s.length + extra > maxFrames) return "tooLong";
+  if (s.same || s.lastFrame || s.lastPhoto) return "hasEnding";
+  if (s.recording) return "hasRecording";
+  if (readyPrompt(s.action)) return "fullPrompt";
+  if (!c.digest || !/^[^/\\:\0]+\.mp4$/i.test(s.continuedFrom?.file || "")) return "changedSource";
+  return "";
+}
+export const contextFrames = s => s.continuation && !fallback(s) ? lead : 0;
+export const internalFrames = s => s.length + (contextFrames(s) ? extra : 0);
+export const memoryWarning = s => s.gpu <= 16 && internalFrames(s)/s.fps > 7;
+export const lastWords = speech => speech?.trim().split(/\s+/).slice(-2).join(" ") || "";
 export function restoreTiming(saved) {
   if (!saved) return {};
   const expert = {...saved.expert};
@@ -329,7 +346,7 @@ export function profileControls({t,more,custom,draft,el,request,render,save,read
     if (memoryWarning(s)) return true;
     const budget = Math.min(s.gpu,detected ? Math.round(detected) : s.gpu);
     const pixels = s.width*s.height;
-    const cost = pixels*s.length;
+    const cost = pixels*internalFrames(s);
     const heavy = s.gpu > budget || cost > (budget >= 31 ? 300 : budget >= 23 ? 150 : 96)*1e6 ||
       (pixels >= 900000 && budget < 23) || s.steps > 30 || s.loras.filter(r=>r.enabled).length > 3;
     return !heavy || cost <= completed || window.confirm(t.heavy);
@@ -371,7 +388,10 @@ export function addTrigger(action,trigger) {
 }
 
 export function graph(s,type) {
-  const {width,height,length,action,speech} = s;
+  const {width,height,length,action} = s;
+  const offset = contextFrames(s);
+  const c = offset && s.continuation;
+  const speech = c && !c.quiet && c.words ? [c.words.trim(),s.speech.trim()].filter(Boolean).join(" ") : s.speech;
   const voice = speech.trim() ? "The subject says exactly " + JSON.stringify(speech.trim()) + "." : s.recording ? "" : "No speech.";
   const placed = action.includes("[line]");
   const scene = placed ? action.replace("[line]",() => voice).replaceAll("[line]","") : action.trim()+(voice ? " "+voice : "");
@@ -379,8 +399,8 @@ export function graph(s,type) {
   const active = activeLoras(s.loras);
   const triggers = triggerList(active).join(", ");
   const prompt = readyPrompt(action) ? action : [
-    s.photo && "For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced." + ending,
-    "integrated_multimodal_description: [Shot 1] One continuous shot" + (s.photo ? " starting from <Picture 1>. " : ". ") + (triggers ? triggers+". " : "") + scene,
+    !offset && s.photo && "For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced." + ending,
+    "integrated_multimodal_description: [Shot 1] One continuous shot" + (s.photo && !offset ? " starting from <Picture 1>. " : ". ") + (c?.quiet ? "The clip begins in silence. " : "") + (triggers ? triggers+". " : "") + scene,
     !s.recording && "overall_soundscape: " + (s.background?.trim() || "Natural ambient sound") + ". " + (placed && speech.trim() ? "Dialogue as described in the shot." : voice),
     "non_diegetic_music: N/A"
   ].filter(Boolean).join("\n\n");
@@ -398,7 +418,7 @@ export function graph(s,type) {
   if (s.mode !== "fast" || s.shift_video !== 12 || s.shift_audio !== 3) patch("20","MiniMaxH3SigmaShift",{shift_video:s.shift_video,shift_audio:s.shift_audio});
   const scale = image => node("ImageScale",{image,upscale_method:"lanczos",width,height,crop:s.crop});
   const frames = {};
-  if (s.photo) {
+  if (s.photo && !offset) {
     chain[5] = node("LoadImage",{image:s.photo});
     chain[9] = scale(["5",0]);
     frames.first_frame = ["9",0];
@@ -425,13 +445,26 @@ export function graph(s,type) {
     latent = ["joint",0];
   }
   let conditioning = ["10",0];
+  if (offset) {
+    chain.source = node("LoadVideo",{file:"H3/Director/"+s.continuedFrom.file+" [output]"});
+    chain.parts = node("GetVideoComponents",{video:["source",0]});
+    chain.tail = node("ImageFromBatch",{image:["parts",0],batch_index:-offset,length:offset});
+    chain.size = node("GetImageSize",{image:["parts",0]});
+    chain.start = node("ComfyMathExpression",{expression:"(a - "+offset+") / "+s.fps,"values.a":["size",2]});
+    chain.sound = node("TrimAudioDuration",{audio:["parts",1],start_index:["start",0],duration:offset/s.fps});
+    chain.guide = node("MiniMaxH3AddGuide",{positive:conditioning,latent,vae:["1",0],audio_vae:["2",0],
+      image:["tail",0],audio:["sound",0],frame_idx:0});
+    conditioning = ["guide",0];
+    chain.trim = node("ImageFromBatch",{image:["15",0],batch_index:offset,length});
+    chain.trimAudio = node("TrimAudioDuration",{audio:["14",0],start_index:offset/s.fps,duration:length/s.fps});
+  }
   for (const [i,{file,time}] of [...(s.timedPhotos || [])].sort(byTime).entries()) {
     // Keep guide IDs separate from the variable-length numeric LoRA chain.
     const id = "moment"+i;
     chain[id+"Load"] = node("LoadImage",{image:file});
     chain[id+"Crop"] = scale([id+"Load",0]);
     chain[id] = node("MiniMaxH3AddGuide",{positive:conditioning,latent:["10",1],
-      vae:["1",0],image:[id+"Crop",0],frame_idx:frameAt(time)});
+      vae:["1",0],image:[id+"Crop",0],frame_idx:frameAt(time)+offset});
     conditioning = [id,0];
   }
   return {
@@ -442,13 +475,13 @@ export function graph(s,type) {
     4: node("UNETLoader",{unet_name:s.unet,weight_dtype:"default"}),
     6: node("KSamplerSelect",{sampler_name:s.sampler}),
     7: node("RandomNoise",{noise_seed:s.seed}),
-    10: node("MiniMaxH3ImageToVideo",{clip:["3",0],vae:["1",0],...frames,prompt,width,height,length}),
+    10: node("MiniMaxH3ImageToVideo",{clip:["3",0],vae:["1",0],...frames,prompt,width,height,length:internalFrames(s)}),
     11: s.sigmas ? node("ManualSigmas",{sigmas:s.sigmas.join(", ")}) : node("BasicScheduler",{model,scheduler:s.scheduler,steps:s.steps,denoise:1}),
     12: node("BasicGuider",{model,conditioning}),
     13: node("SamplerCustomAdvanced",{noise:["7",0],guider:["12",0],sampler:["6",0],sigmas:["11",0],latent_image:latent}),
     14: node("VAEDecodeAudio",{samples:["13",0],vae:["2",0]}),
     15: node("VAEDecode",{samples:["13",0],vae:["1",0]}),
-    16: node("CreateVideo",{images:["15",0],audio:["14",0],fps:s.fps,bit_depth:"auto",color_space:"sRGB",chroma_subsampling:"auto",codec:"none"}),
+    16: node("CreateVideo",{images:[offset?"trim":"15",0],audio:[offset?"trimAudio":"14",0],fps:s.fps,bit_depth:"auto",color_space:"sRGB",chroma_subsampling:"auto",codec:"none"}),
     // Director saves named clips itself, without SaveVideo's counter.
     ...(s.clipName ? {} : {17: node("SaveVideo",{video:["16",0],filename_prefix:"H3/Director/H3-"+s.id,format:"mp4","format.codec":"auto"})}),
     18: node(type,{video:[s.clipName ? "16" : "17",0]})

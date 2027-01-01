@@ -1,11 +1,44 @@
 import {strict as assert} from "node:assert";
 import {readFileSync} from "node:fs";
-import {settings, graph, nextMoment, checkMoments, maxSeconds, memoryWarning,
+import {contextFrames, internalFrames, lastWords, fallback, settings, graph, nextMoment, checkMoments, maxSeconds, memoryWarning,
   restoreTiming, supportedFrames, dimensions, syncChoice, matchesFormat, sizes} from "../web/profiles.js";
 
 const t = JSON.parse(readFileSync(new URL("../web/en.json",import.meta.url)));
 const draft = {mode:"pika",gpu:12,format:"9:16",size:"medium",seconds:5,expert:{},
   loras:[],speech:"",action:"Walk.",photo:"first.png",lastPhoto:"last.png",timedPhotos:[]};
+{
+  const c = settings({...draft,lastPhoto:"",continuedFrom:{file:"a.mp4"},speech:"Go!",
+    continuation:{digest:"hash",photo:draft.photo,words:lastWords("One two three.")},
+    timedPhotos:[{file:"a.png",time:1}]});
+  const g = graph(c);
+  assert.equal(g[10].inputs.length,158);
+  assert.equal(g[10].inputs.first_frame,undefined);
+  assert.match(g[10].inputs.prompt,/exactly "two three. Go!"/);
+  assert.doesNotMatch(g[10].inputs.prompt,/Picture/);
+  assert.equal(g.tail.inputs.batch_index,-22);
+  assert.deepEqual(g.guide.inputs.audio,["sound",0]);
+  assert.deepEqual(g.moment0.inputs.positive,["guide",0]);
+  assert.equal(g.moment0.inputs.frame_idx,46);
+  assert.equal(g.trim.inputs.length,124);
+  assert.equal(g.trimAudio.inputs.start_index,22/24);
+  assert.equal(g.trimAudio.inputs.duration,124/24);
+  assert.deepEqual(g[16].inputs.images,["trim",0]);
+  assert.equal(internalFrames({...c,length:311}),345);
+  assert.ok(memoryWarning({...c,length:141}));
+  for (const change of [{length:328},{photo:"other.png"},{lastPhoto:"end.png",lastFrame:"end.png"},
+    {same:true},{recording:{file:"a.wav"}},{action:"integrated_multimodal_description: overall_soundscape: non_diegetic_music:"},
+    {continuedFrom:null},{continuedFrom:{file:"../x.mp4"}},{continuation:{photo:c.photo}}]) {
+    const s = {...c,...change};
+    assert.ok(fallback(s));
+    assert.equal(contextFrames(s),0);
+    assert.deepEqual(graph(s),graph({...s,continuation:null}));
+  }
+  c.continuation.words = "";
+  assert.match(graph(c)[10].inputs.prompt,/exactly "Go!"/);
+  assert.doesNotMatch(graph(c)[10].inputs.prompt,/begins in silence/);
+  c.continuation.quiet = true;
+  assert.match(graph(c)[10].inputs.prompt,/The clip begins in silence\./);
+}
 assert.equal(dimensions(settings(draft)),"576×1024 · 0.59 MP");
 assert.equal(dimensions(settings({...draft,format:"16:9",gpu:24,size:"large"})),"1184×672 · 0.80 MP");
 // Resolve all three standard sizes and both high-memory presets for each format.
@@ -42,7 +75,7 @@ for (const gpu of [8,12,16,24,32]) {
     [8,192],[9,209],[10,243],[12,294],[14,328],[maxSeconds,345],[90,345]]) {
     const s = settings({...draft,gpu,seconds});
     assert.equal(s.length,frames);
-    assert.equal(memoryWarning(s),gpu<=16 && seconds>7);
+    assert.equal(memoryWarning(s),gpu<=16 && frames>7*24);
   }
   for (const [length,expected] of [[0,73],[73,73],[245,243],[345,345],[400,345]])
     assert.equal(settings({...draft,gpu,expert:{length}}).length,expected);
