@@ -86,6 +86,13 @@ class TestJoin(unittest.TestCase):
     def run_join(self, clip, shorten=False):
         return media.join_clips(clip.name, str(clip.stat().st_mtime_ns), shorten)[0]
 
+    def test_context_cost(self):
+        path = self.make("cost")
+        data = media.record(path)
+        data["settings"].update(length=124, width=160, height=96, contextFrames=22)
+        path.with_suffix(".json").write_text(json.dumps(data))
+        self.assertEqual(media.completed_cost(path, 1, 1), 158*160*96)
+
     def test_continuation_info(self):
         for name, options, quiet in [("voice", {}, False), ("quiet", {"noise": True}, True),
                                      ("early", {"frames": 48}, True)]:

@@ -250,7 +250,7 @@ def check_clip_import(page, start, audio):
 
 
 with sync_playwright() as pw:
-    browser = pw.chromium.launch(channel="chrome", headless=True)
+    browser = pw.chromium.launch(channel="chrome", headless=True, args=["--disable-gpu"])
     page = browser.new_page()
     page.set_default_timeout(4000)
     page.on("pageerror", lambda e: print(e))
@@ -704,11 +704,12 @@ with sync_playwright() as pw:
       const {api} = await import('/scripts/api.js');
       window.hold=false;
       const saved = {...draft(),seconds:12,length:294,fps:24,expert:{},width:576,height:1024,
-                     gpu:12,id:'parent',loras:[],photo:'old.png'};
+                     gpu:12,id:'parent',loras:[],photo:'old.png',action:'Walk',speech:'Wait for me.'};
       api.fetchApi = async (path,opts) => {
         if (path.endsWith('/clips')) return Response.json({seed:{},items:[
           {file:'long.mp4',settings:saved,revision:'1',time:1}]});
         if (path.endsWith('/downloads')) return Response.json({items:[],extension:false});
+        if (path.endsWith('/continuation')) return Response.json({digest:'abc',quiet:false});
         if (path.endsWith('/last-frame')) return new Response(files.p);
         if (path==='/upload/image') return Response.json({name:'continued.png'});
         if (path.startsWith('/models/')) return Response.json(['model.safetensors']);
@@ -727,6 +728,9 @@ with sync_playwright() as pw:
     wait("!ui.querySelector('header .primary').disabled && !!ui.querySelector('.rail button')")
     page.get_by_role("button", name=labels["continue"], exact=True).click()
     wait("draft().continuedFrom?.id==='parent' && !ui.querySelector('header .primary').disabled && !ui.querySelector('main .photo img').hidden")
+    carry = page.get_by_label(labels["carry"])
+    assert carry.input_value() == "for me."
+    carry.fill("me.")
     assert duration.text_content() == "12.250 s · 294 frames"
     assert run("draft().photo.endsWith('continued.png') && !draft().recording && !draft().timedPhotos.length")
     custom.click()
@@ -743,7 +747,8 @@ with sync_playwright() as pw:
       ui.querySelector('header .primary').click();
     }""")
     wait("window.renderJob && ui.querySelector('pre').textContent.includes('CUDA')")
-    assert run("renderJob.prompt[10].inputs.length") == 294
+    assert run("renderJob.prompt[10].inputs.length") == 328
+    assert run("renderJob.prompt.trim.inputs.length===294 && renderJob.prompt[10].inputs.prompt.includes('me.')")
     assert run("renderJob.prompt[10].inputs.width===1216 && renderJob.prompt[10].inputs.height===672")
     assert values() == ["1216","672"]
     assert page.locator("pre").text_content().startswith(labels["memoryError"])

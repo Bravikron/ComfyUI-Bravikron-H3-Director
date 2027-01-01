@@ -198,7 +198,7 @@ def completed_cost(path, revision, side_revision):
     w, h, frames = (settings.get(k) for k in ("width", "height", "length"))
     if not all(type(n) is int and n > 0 for n in (w, h, frames)):
         return 0
-    return w * h * frames
+    return w * h * (frames + 34 if settings.get('contextFrames') == 22 else frames)
 
 
 def library(preferred=None):

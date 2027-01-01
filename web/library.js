@@ -111,6 +111,7 @@ export function createLibrary({t,el,main,ui,read,write,request,fail,clearError,r
   let deleting = false;
   const folder = el(title,"button",t.folder);
   const rail = el(library,"div","","rail");
+  let actionNotice = "";
   let selected, unavailable = "", serial = 0, clock = null;
   let progress = read(".progress"), viewerRevision = 0;
   const url = file => api.apiURL("/view?"+new URLSearchParams({filename:file,subfolder:"H3/Director",type:"output"}));
@@ -128,7 +129,7 @@ export function createLibrary({t,el,main,ui,read,write,request,fail,clearError,r
     quality.hidden = !s || !["fast","pika"].includes(s.mode);
     quality.disabled = isBusy();
     const why = selected?.available === false ? (selected.upscale ? t.noOriginal : t.noSource) : "";
-    const messages = [why,selected?.joinNotice];
+    const messages = [why,selected?.joinNotice,actionNotice];
     const saved = selected?.shortenedFrames;
     if (!why && Number.isInteger(saved) && s?.fps > 0 && (saved || !selected.joinNotice)) {
       messages.push(saved ? t.shortened.replace("{seconds}",(saved/s.fps).toFixed(2))
@@ -141,7 +142,7 @@ export function createLibrary({t,el,main,ui,read,write,request,fail,clearError,r
     upscale.title = why;
   }
   function select(item,autoplay=false) {
-    if (item?.file !== selected?.file) shorten.checked = false;
+    if (item?.file !== selected?.file) { shorten.checked = false; actionNotice = ""; }
     selected = item;
     play.textContent = t.play;
     position.value = 0;
@@ -378,13 +379,13 @@ export function createLibrary({t,el,main,ui,read,write,request,fail,clearError,r
         remaining >= 1000 ? t.left+" "+duration(remaining) : ""].filter(Boolean).join(" · ");
       return;
     }
-    stats.textContent = [percent+"%", max ? (up ? t.framesLabel : t.step)+" "+value+" / "+max : "",
+    stats.textContent = [percent+"%", progress.frames ? progress.frames+t.frames : "", max ? (up ? t.framesLabel : t.step)+" "+value+" / "+max : "",
       start ? t.elapsed+" "+duration((end || Date.now())-start) : ""].filter(Boolean).join(" · ");
   }
   function begin(id) {
     if (progress?.id !== id) {
       const submitted = read(".submitted");
-      progress = {id,value:0,max:submitted?.steps || 0,up:!!submitted?.up};
+      progress = {id,value:0,frames:submitted?.frames,max:submitted?.steps || 0,up:!!submitted?.up};
       write(".progress",progress);
     }
     if (!clock && !progress.done) clock = setInterval(show,1000);
@@ -444,5 +445,5 @@ export function createLibrary({t,el,main,ui,read,write,request,fail,clearError,r
     if (popup.open) chooseMethod(method);
     update();
   }
-  return {loadClip,clearViewer,restoreViewer,update,refresh,close,begin,poll,finish,popup,actions,refreshSeed,setSeedExtension};
+  return {notice:message=>{ actionNotice = message; update(); },loadClip,clearViewer,restoreViewer,update,refresh,close,begin,poll,finish,popup,actions,refreshSeed,setSeedExtension};
 }

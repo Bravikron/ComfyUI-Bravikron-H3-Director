@@ -1,7 +1,7 @@
 import { createDownloads } from "./downloads.js";
 import { createWriter } from "./writer.js";
 import { readyPrompt, missingTriggers, addTrigger, sizes, modes, settings, profileControls, graph, cleanClipName, byTime, nextMoment, checkMoments,
-  dimensions, syncChoice, maxSeconds, memoryWarning, restoreTiming } from "./profiles.js";
+  dimensions, syncChoice, maxSeconds, memoryWarning, restoreTiming, fallback, contextFrames, internalFrames, lastWords } from "./profiles.js";
 import { clipSettings } from "./clip_settings.js";
 import { createLibrary } from "./library.js";
 import { getText, cancelText } from "./get_text.js";
@@ -226,7 +226,7 @@ function director(t) {
   const key = type + ".v1." + location.pathname;
   const read = name => JSON.parse(localStorage.getItem(key+name) || "null");
   const write = (name,value) => localStorage.setItem(key+name,JSON.stringify(value));
-  const blankClip = () => ({clipName:"",photo:"",continuedFrom:null,mode:"pika",format:"9:16",size:"medium",seconds:5,nearestFrames:true,
+  const blankClip = () => ({clipName:"",photo:"",continuedFrom:null,continuation:null,mode:"pika",format:"9:16",size:"medium",seconds:5,nearestFrames:true,
     lastPhoto:"",same:false,timedPhotos:[],action:"",speech:"",background:"",recording:null,variations:1,expert:{},loras:[],seed:newSeed(),locked:false});
   // Display names stay in this window. Only neutral names enter saved drafts and jobs.
   const audioNames = new Map();
@@ -443,9 +443,25 @@ function director(t) {
     draft[name] = area.value;
     if (name === "speech") el(right,"div",t.lineHint,"hint");
   }
+  const continuationNote = el(right,"div","","hint");
+  const carry = el(right,"label",t.carry);
+  const words = el(carry,"input");
+  words.type = "text";
+  words.oninput = () => { draft.continuation.words = words.value; save(); };
+  areas.speech.parentElement.before(continuationNote,carry);
+  function showContinuation(s) {
+    const reason = fallback(s);
+    continuationNote.hidden = !reason;
+    continuationNote.textContent = reason ? t[reason] : "";
+    carry.hidden = !contextFrames(s) || s.continuation.quiet || !s.continuation.hasWords;
+    words.value = s.continuation?.words || "";
+    memoryNote.hidden = !memoryWarning(s);
+    info.textContent = s.width+" × "+s.height+" · "+s.steps+t.steps+" · "+internalFrames(s)+t.frames;
+  }
   const ready = el(right,"div","","hint");
   areas.action.parentElement.after(ready);
   function promptNote() {
+    showContinuation(settings(draft));
     ready.hidden = !readyPrompt(areas.action.value);
     if (ready.hidden) { ready.replaceChildren(); return; }
     ready.textContent = "Using the complete H3 prompt as written." +
@@ -916,7 +932,7 @@ function director(t) {
   function original(saved) {
     // Earlier files used fixed dimensions and did not store the control names.
     const {steps,sampler,scheduler,sigmas,id,lastFrame,width,height,length,fps,crop,
-      shift_video,shift_audio,groupId,variation,...values} = restoreTiming(structuredClone(saved));
+      shift_video,shift_audio,groupId,variation,contextFrames:usedContext,...values} = restoreTiming(structuredClone(saved));
     values.recording = neutralRecording(values.recording);
     const seconds = values.seconds ?? [3,5,7].reduce((a,b) =>
       Math.abs(length-b*24)<Math.abs(length-a*24) ? b : a);
@@ -1070,10 +1086,8 @@ function director(t) {
     if (ui.activeElement !== secondsInput)
       secondsInput.value = draft.expert.length != null ? +(s.length/s.fps).toFixed(3) : draft.seconds;
     actualTime.textContent = (s.length/s.fps).toFixed(3)+t.unit+" · "+s.length+t.frames;
-    memoryNote.hidden = !memoryWarning(s);
     syncRecording(s);
     for (const button of [photo,last]) button.style.aspectRatio = s.width+" / "+s.height;
-    info.textContent = s.width+" × "+s.height+" · "+s.steps+t.steps+" · "+s.length+t.frames;
     padlock.hidden = !draft.locked;
     lock.textContent = draft.locked ? t.unlock : t.lock;
     lock.title = draft.locked ? t.tip_unlock : t.tip_lock;
@@ -1191,6 +1205,10 @@ function director(t) {
     data.append("type","input");
     return request("/upload/image",data);
   }
+  async function inspectSource({file,revision,id}) {
+    const result = await request("/bravikron/h3-director/continuation",{file,revision,id}).catch(()=>null);
+    return result?.digest ? result : null;
+  }
   async function continueClip(item) {
     if (busy || job || !loaded || !item?.settings) return;
     busy = true;
@@ -1207,7 +1225,11 @@ function director(t) {
       if (!item.settings.locked) {
         do { nextSeed = newSeed(); } while (nextSeed === item.settings.seed || nextSeed === draft.seed);
       }
-      await restore({...item.settings,seed:nextSeed,photo:"H3Director/"+photo.name,
+      const source = await inspectSource({...item,id:item.settings.id});
+      const previous = readyPrompt(item.settings.action || "") ? "" : lastWords(item.settings.speech);
+      const start = "H3Director/"+photo.name;
+      await restore({...item.settings,seed:nextSeed,photo:start,
+        continuation:{photo:start,digest:source?.digest,quiet:source?.quiet,words:previous,hasWords:!!previous},
         continuedFrom:{file:item.file,revision:item.revision,id:item.settings.id},
         action:"",speech:"",recording:null,timedPhotos:[],lastFrame:"",lastPhoto:"",same:false});
       status.textContent = t.continued;
@@ -1364,6 +1386,7 @@ function director(t) {
   make.onclick = () => submit("make");
   async function submit(kind,item) {
     if (busy || job || textTask || !loaded) return;
+    library.notice("");
     loraError.textContent = "";
     error.textContent = "";
     try {
@@ -1438,6 +1461,25 @@ function director(t) {
             }
           } finally { busy = false; }
         }
+        if (contextFrames(s)) {
+          busy = true;
+          update();
+          try {
+            const source = await inspectSource(s.continuedFrom);
+            if (source?.digest !== s.continuation.digest) {
+              s.continuation = {...s.continuation,digest:null};
+              if (kind === "make" && draft.continuation?.photo === s.continuation.photo) {
+                draft.continuation = s.continuation;
+                save();
+                render();
+              }
+            }
+          } finally { busy = false; }
+        }
+        if (s.continuation) {
+          s.contextFrames = contextFrames(s);
+          if (kind !== "make" && fallback(s)) library.notice(t[fallback(s)]);
+        }
         if (!profile.confirmLoad(s)) return;
       }
       const existing = read(".job");
@@ -1463,7 +1505,10 @@ function director(t) {
           extra_data:{extra_pnginfo:{h3_upscale:clip}}} :
           {prompt:graph(clip,type),extra_data:{extra_pnginfo:{h3_director:clip}}};
         const entry = {id:clip.id,seed:clip.seed,steps:clip.steps,up,kind,index:i+1,count};
-        if (!up) entry.cost = clip.width*clip.height*clip.length;
+        if (!up) {
+          entry.frames = internalFrames(clip);
+          entry.cost = clip.width*clip.height*entry.frames;
+        }
         batch.push(entry);
         write(".batch",batch);
         if (!i) { track(entry); update(); }

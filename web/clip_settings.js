@@ -83,6 +83,12 @@ function validate(s) {
   for (const key of ["photo","lastPhoto","lastFrame"]) check(s[key]==null || s[key]==="" || photo(s[key]));
   for (const key of ["unet","clip","video","audio","turbo","flex_fl_lora"]) check(s[key]==null || s[key]==="" || safeName(s[key]));
   for (const key of ["action","speech","background","clipName"]) check(s[key]===undefined || typeof s[key]==="string");
+  if (s.continuation != null) {
+    const c = s.continuation;
+    check(photo(c.photo) && typeof c.words === "string" && typeof c.hasWords === "boolean");
+    if (c.digest) check(/^[a-f0-9]{64}$/.test(c.digest) && typeof c.quiet === "boolean" &&
+      (!s.continuedFrom || (safeName(s.continuedFrom.file) && !/[\\/]/.test(s.continuedFrom.file))));
+  }
   if (s.recording) check(safeName(s.recording.file) && /^audio\/[^/\\]+\/[^/\\]+\.(wav|mp3|m4a|flac)$/i.test(s.recording.file)
     && Number.isFinite(s.recording.duration) && s.recording.duration>0);
   if (s.timedPhotos!==undefined) check(Array.isArray(s.timedPhotos) && s.timedPhotos.length<=3 &&
