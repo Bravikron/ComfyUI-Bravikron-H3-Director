@@ -1,11 +1,10 @@
-# Bravikron H3 Director · 0.13.2 beta
+# Bravikron H3 Director · 0.14.0 beta
 
-## What's new in 0.13.2 beta
+## What's new in 0.14.0 beta
 
-- **Minimize** keeps Director running while you work in ComfyUI. The button near the bottom left shows progress, Ready or Error.
-- **Load clip** restores a shot from a Director MP4 or JSON file. You can also drop the file anywhere in Director.
-- **Custom** keeps the selected format highlighted when the final aspect ratio is within 3% of it.
-- Director refreshes its labels and guide after updates.
+- Continue carries motion and sound across the cut. You can edit the last words heard at the start.
+- Redo tries the selected shot again from the same start.
+- Join preserves the new frames and smooths small brightness changes at the cut.
 
 ## About Director
 
@@ -141,7 +140,15 @@ The usual **Run** still opens Director with the connected text. Both methods ask
 
 **Background sound (optional).** Describe the sounds around the scene, such as rain on a window. For a standard Action without a recording, blank Background sound means “Natural ambient sound”, not silence. Blank Dialogue asks for no speech.
 
-**Continue** starts a new clip from the last frame of a saved one. It does not extend or join the video. You may notice a short pause where the two clips meet. For a smoother start, describe movement that begins right away.
+**Continue** uses the last 22 frames and their sound to start a separate clip. Director trims that opening and the extra frames at the end. A 124-frame clip takes 158 frames to generate. The duration and timed photos refer to the saved clip. Progress shows the number of frames generated.
+
+When you hear the end of a line, check the suggested words above Dialogue. Edit or clear them before you click Make. Type only the new line in Dialogue. Director marks a quiet opening automatically.
+
+Director uses the starting photo alone if the internal length would exceed 345 frames, you change the start, set an ending, add a recording, use a complete H3 prompt or the source becomes unavailable. Keep the saved start photo for this fallback.
+
+Redo in Recent clips makes one more attempt with the same settings and starting point. Lock keeps the seed. Otherwise Director picks a new one. The original clip stays in the library.
+
+Join keeps all frames from trimmed continuations. It still checks older continuations for repeated frames.
 
 Select a continuation and choose **Join** to save the whole chain through that clip as a new MP4. To make a 1080p copy, select the joined video and choose Upscale → Quick. Keep each original and its JSON file together. All clips must have the same dimensions and frame rate. Older clips need a saved link to their predecessor. Join smooths color and audio transitions, but changes in motion or speech may still be noticeable.
 
@@ -279,7 +286,14 @@ With **Custom**, the selected format stays highlighted if the final aspect ratio
 
 ## Changelog
 
-[0.13.2 beta](#whats-new-in-0132-beta)
+[0.14.0 beta](#whats-new-in-0140-beta)
+
+### 0.13.2 beta
+
+- **Minimize** keeps Director running while you work in ComfyUI. The button near the bottom left shows progress, Ready or Error.
+- **Load clip** restores a shot from a Director MP4 or JSON file. You can also drop the file anywhere in Director.
+- **Custom** keeps the selected format highlighted when the final aspect ratio is within 3% of it.
+- Director refreshes its labels and guide after updates.
 
 ### 0.13.1 beta
 
