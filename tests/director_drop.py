@@ -137,6 +137,13 @@ with sync_playwright() as pw:
     page.set_default_timeout(4000)
     page.on("pageerror", lambda e: print(e))
     page.route("**/*", route)
+    page.add_init_script("""
+      const originalFetch = window.fetch;
+      window.fetch = (url, opts) => {
+        if (String(url).endsWith('/en.json')) window.labelsCache = new Request(url,opts).cache;
+        return originalFetch(url,opts);
+      };
+    """)
     page.goto("http://localhost/")
     start = """async wav => {
       await import('/extensions/director/director.js');
@@ -172,6 +179,25 @@ with sync_playwright() as pw:
     }"""
     audio = base64.b64encode(wav.getvalue()).decode()
     page.evaluate(start, audio)
+    manual = browser.new_page()
+    manual.route("**/*", route)
+    guide_links, images = set(), set()
+    for attempt in range(2):
+        if attempt:
+            page.reload()
+            page.evaluate(start, audio)
+        assert page.evaluate("window.labelsCache") == "no-store"
+        assert page.locator("header .version").text_content() == labels["version"]
+        link = page.locator(".guide a").get_attribute("href")
+        assert urlsplit(link).path.endswith("/guide.html") and urlsplit(link).query
+        guide_links.add(link)
+        manual.goto(link)
+        preview = manual.locator("#director-preview")
+        assert preview.evaluate("img => img.complete && img.naturalWidth > 0")
+        images.add(preview.evaluate("img => img.src"))
+    assert len(guide_links) == len(images) == 2
+    manual.close()
+    print("Fresh labels, guide and guide image after reload OK")
     wait = page.wait_for_function
     run = page.evaluate
     wait("!ui.querySelector('main .photo').disabled")

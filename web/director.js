@@ -23,7 +23,7 @@ function protectTyping(event) {
 for (const name of ["keydown","keypress"])
   window.addEventListener(name,protectTyping,true);
 
-const labels = fetch(new URL("./en.json", import.meta.url)).then(r => r.json());
+const labels = fetch(new URL("./en.json", import.meta.url),{cache:"no-store"}).then(r => r.json());
 const models = {
   unet: ["diffusion_models", "minimax_h3_fl2va_pruned_w6a8.safetensors"],
   clip: ["text_encoders", "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"],
@@ -137,7 +137,7 @@ function director(t) {
   el(guide,"div",t.guideNote,"hint");
   const links = el(guide,"div","","tools");
   const manual = el(links,"a",t.guideLink);
-  manual.href = new URL("./guide.html",import.meta.url).href;
+  manual.href = new URL("./guide.html?t="+Date.now(),import.meta.url).href;
   manual.target = "_blank";
   manual.rel = "noopener noreferrer";
   el(links,"button",t.close).onclick = () => guide.close();
