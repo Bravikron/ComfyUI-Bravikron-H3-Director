@@ -387,6 +387,16 @@ export function addTrigger(action,trigger) {
   return action.slice(0,start+offset)+marker+trigger+","+space+description.slice(offset);
 }
 
+export function redoSettings(saved, restored, id, newSeed) {
+  // Retain resolved parameters even when the defaults for a preset change.
+  const {groupId,variation,contextFrames:usedContext,...values} = structuredClone(saved);
+  const clip = {...settings(restored),...values,id,variations:1};
+  if (!clip.locked) {
+    do { clip.seed = newSeed(); } while (clip.seed === saved.seed);
+  }
+  return clip;
+}
+
 export function graph(s,type) {
   const {width,height,length,action} = s;
   const offset = contextFrames(s);

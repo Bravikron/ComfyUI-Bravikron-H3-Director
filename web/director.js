@@ -1,7 +1,7 @@
 import { createDownloads } from "./downloads.js";
 import { createWriter } from "./writer.js";
 import { readyPrompt, missingTriggers, addTrigger, sizes, modes, settings, profileControls, graph, cleanClipName, byTime, nextMoment, checkMoments,
-  dimensions, syncChoice, maxSeconds, memoryWarning, restoreTiming, fallback, contextFrames, internalFrames, lastWords } from "./profiles.js";
+  dimensions, syncChoice, maxSeconds, memoryWarning, restoreTiming, redoSettings, fallback, contextFrames, internalFrames, lastWords } from "./profiles.js";
 import { clipSettings } from "./clip_settings.js";
 import { createLibrary } from "./library.js";
 import { getText, cancelText } from "./get_text.js";
@@ -1367,7 +1367,7 @@ function director(t) {
           if (used != null) {
             write(".lastSeed",used);
             showSeed();
-            if (submitted?.kind !== "quality" && !draft.locked && draft.seed === used) {
+            if (submitted?.kind !== "quality" && submitted?.kind !== "redo" && !draft.locked && draft.seed === used) {
               seed.value = draft.seed = newSeed();
               save();
             }
@@ -1408,6 +1408,8 @@ function director(t) {
         s = {...settings(draft),id};
       } else if (up) {
         s = {file:item.file,revision:item.revision,id,...item.options};
+      } else if (kind === "redo") {
+        s = redoSettings(item.settings,original(item.settings),id,newSeed);
       } else {
         const restored = original(item.settings);
         const {width,height,length} = restored.expert;

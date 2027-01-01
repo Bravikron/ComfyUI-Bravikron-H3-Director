@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
-import { graph, settings } from "../web/profiles.js";
+import { graph, settings, redoSettings } from "../web/profiles.js";
 
 const source = readFileSync(new URL("../web/library.js", import.meta.url), "utf8");
 const t = JSON.parse(readFileSync(new URL("../web/en.json", import.meta.url)));
@@ -34,7 +34,7 @@ let selected, submission, joins = 0;
 const library = createLibrary({
   t, el, main:{}, ui:{}, read:noop, remember:noop, clearError:noop, isBusy:()=>false,
   fail:e=>{throw e;},
-  submit:(kind,item)=>{submission = [kind,item.file,item.options.method];},
+  submit:(kind,item)=>{submission = [kind,item.file,item.options?.method];},
   write(key,file) { if (key === ".selected") selected = file; },
   async request(path,body) {
     if (path.endsWith("/clips")) return {items,seed:{}};
@@ -54,12 +54,15 @@ await library.refresh(a.file);
 assert.equal(button.hidden,true);
 await library.refresh(b.file);
 assert.equal(button.hidden,false);
+buttons.get(t.redo).onclick();
+assert.deepEqual(submission,["redo","b.mp4",undefined]);
 assert.equal(checkbox.checked,false);
 await Promise.all([button.onclick(),button.onclick()]);
 assert.equal(joins,1);
 assert.equal(selected,output.file);
 assert.equal(button.hidden,true);
 assert.equal(buttons.get(t.use).disabled,true);
+assert.equal(buttons.get(t.redo).disabled,true);
 assert.equal(buttons.get(t.continue).disabled,true);
 assert.equal(buttons.get(t.upscale).disabled,false);
 buttons.get(t.upscale).onclick();
@@ -85,6 +88,19 @@ for (const mode of ["fast","pika","quality"]) {
     seed:1,action:"Walk.",speech:"",loras:[],expert:{},timedPhotos:[]};
   const linked = settings({...draft,continuedFrom:{file:a.file,revision:"123"}});
   assert.equal(linked.continuedFrom.file,a.file);
+  for (const locked of [true,false]) {
+    const saved = {...linked,id:"old",locked,groupId:"group",variation:2,variations:4,steps:19};
+    const seeds = [1,2];
+    const retry = redoSettings(saved,draft,"new",()=>seeds.shift());
+    assert.equal(retry.seed,locked ? 1 : 2);
+    assert.deepEqual(retry.continuedFrom,linked.continuedFrom);
+    assert.equal(retry.photo,saved.photo);
+    assert.equal(retry.steps,19);
+    assert.equal(retry.id,"new");
+    assert.equal(retry.variations,1);
+    assert.equal(retry.groupId,undefined);
+    assert.equal(saved.seed,1);
+  }
   assert.deepEqual(graph(linked,"Director"),graph(settings(draft),"Director"));
 }
 console.log("Join visibility, double-click guard, output selection and all three graphs OK");

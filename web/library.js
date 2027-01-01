@@ -106,6 +106,9 @@ export function createLibrary({t,el,main,ui,read,write,request,fail,clearError,r
   const library = el(ui,"section","","library");
   const title = el(library,"div","","libraryTitle");
   el(title,"b",t.recent);
+  const redo = el(title,"button",t.redo);
+  redo.title = t.redoHint;
+  redo.onclick = () => submit("redo",selected);
   const loadClip = el(title,"button",t.loadClip);
   const remove = el(title,"button",t.delete,"delete");
   let deleting = false;
@@ -123,6 +126,8 @@ export function createLibrary({t,el,main,ui,read,write,request,fail,clearError,r
     loadClip.disabled = remove.disabled = isBusy() || deleting || joining;
     use.disabled = !s || isBusy() || !!selected?.joined;
     next.disabled = use.disabled || deleting;
+    redo.hidden = !s || !!selected.joined || !!selected.upscale;
+    redo.disabled = redo.hidden || next.disabled || joining;
     joinTools.hidden = join.hidden = !selected?.canJoin;
     shorten.disabled = join.disabled = joining || deleting || isBusy();
     join.textContent = joining ? t.joining : t.join;

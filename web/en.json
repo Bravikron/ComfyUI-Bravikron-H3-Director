@@ -181,6 +181,8 @@
   "player": "Selected clip",
   "noSelection": "Your clip will appear here",
   "use": "Use settings",
+  "redo": "Redo",
+  "redoHint": "Make one more clip with the same start and settings. Only an unlocked seed changes.",
   "sameQuality": "Same in Quality",
   "hd": "1080p",
   "adjust": "Adjust strength",
