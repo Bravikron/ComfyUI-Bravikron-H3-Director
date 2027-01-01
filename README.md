@@ -1,4 +1,16 @@
-# Bravikron H3 Director · 0.13.0 beta
+# Bravikron H3 Director · 0.13.1 beta
+
+## What's new in 0.13.1 beta
+
+- **Write with AI** asks the model to avoid extra actions. If the main character is missing from the first photo, the model is asked to name the edge of the frame they enter from.
+- **Write with AI** remembers your model choice. Add guidance under **Your own instructions**. **Reset** clears that guidance and restores the latest built-in instructions.
+- **Custom** now sits beside the size presets. You can move between width and height without triggering an adjustment. If it adjusts either value, it shows what changed and why.
+- **Join** can now remove up to three repeated frames where a **Continue** clip starts, helping smooth cuts after motion.
+- Director now blocks more single-key shortcuts from other custom nodes while you type in text and number fields.
+- If you enter more than 345 frames in **More → Expert → Frames**, Director explains that the limit applies to every GPU.
+- Long model and preset names fit better in narrow windows. **More** now includes **Discussions** and **Star on GitHub** links.
+
+## About Director
 
 **Director is free and always will be.**
 
@@ -114,9 +126,11 @@ For the last example, enter `Come on in!` in **Dialogue (optional)**. Click **+ 
 
 ## More ways to make a clip
 
-Click **Write with AI**. Enter an idea in any language, click **Write**, edit the English description and click **Use**. **Undo** restores your previous Action. **Try again** changes the seed. Use **Your own instructions** for extra guidance. Director remembers it until you click **Reset**. Edit or restore the main instructions in **Advanced**. Director sends the first and last photos to vision models. Text-only models get just the instructions and idea.
+Click **Write with AI**. Enter an idea in any language, click **Write**, edit the English description and click **Use**. **Undo** restores your previous Action. **Try again** changes the seed. Director sends the first and last photos to vision models. Text-only models get just the instructions and idea.
 
-The default is Qwen3-VL 4B through ComfyUI Generate Text. Download the optional model in **Models**. When using ComfyUI locally you can also choose a local Ollama (127.0.0.1:11434) or LM Studio (127.0.0.1:1234) model. Director requests model unloading after writing. No API key is needed.
+Director remembers your model in this browser and selects it again when available. Add extra guidance under **Your own instructions**. To edit the main template, open **Advanced**. **Restore instructions** brings back the latest built-in template and keeps your extra guidance. **Reset** under **Your own instructions** restores the template and clears the extra guidance. Updates preserve your edits and extra guidance.
+
+If your saved model is unavailable or you haven’t chosen one yet, Director selects Qwen3-VL 4B through ComfyUI Generate Text when installed, or the first available model. Download the optional model in **Models**. When using ComfyUI locally you can also choose a local Ollama (127.0.0.1:11434) or LM Studio (127.0.0.1:1234) model. Director requests model unloading after writing. No API key is needed.
 
 **Testing note:** We tested Ollama and LM Studio with simulated API responses only. We have not tested either integration against a running local server.
 
@@ -249,11 +263,13 @@ In **More → Your GPU**, the 8 GB and 12 GB profiles offer the same sizes and l
 
 Every GPU profile supports 73 to 345 frames. Choose 3, 5, 7 or 10 seconds, or enter a duration up to 14.375 seconds. Director rounds to the nearest supported frame count at 24 fps and shows the actual duration. For example, 10 seconds gives 243 frames (10.125 s). Longer clips may need more memory, especially on 8, 12 and 16 GB cards. If memory runs out, reduce the length or size.
 
-Each size shows its resolution and megapixels. Choose Custom to enter width and height in pixels. Choose a size preset to clear the custom dimensions. On 24 GB or 32 GB+ profiles, More also offers XL and shortcuts for 12 and 14 seconds.
+Each size shows its resolution and megapixels. Choose **Custom** and enter width and height in pixels. Use Tab to move from width to height. Director checks both numbers together when you leave the pair, press Enter or click **Make**. An empty or invalid field reverts to its last valid value. If Director adjusts the size, it shows the requested and final values and explains why. Choose a size preset to clear the custom dimensions. On 24 GB or 32 GB+ profiles, More also offers XL and shortcuts for 12 and 14 seconds.
 
 **Still untested by us** — XL, Expert and Full AI upscaling.
 
 ## Changelog
+
+[0.13.1 beta](#whats-new-in-0131-beta)
 
 ### 0.13.0
 
