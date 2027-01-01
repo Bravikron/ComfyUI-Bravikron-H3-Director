@@ -35,19 +35,22 @@ export function createWriter({ui,el,t,action,read,write,uuid,current,models}) {
   extra.rows = 3;
   extra.value = read(".writerExtra") || "";
   extra.oninput = () => write(".writerExtra",extra.value);
-  el(personal,"button","Reset").onclick = () => {
-    extra.value = "";
-    extra.oninput();
-  };
+  const reset = el(personal,"button","Reset");
   const advanced = el(panel,"details");
   el(advanced,"summary","Advanced");
   const template = el(el(advanced,"label","Instructions"),"textarea");
   template.rows = 8;
   template.value = read(".writerInstructions") || instructions;
   template.oninput = () => write(".writerInstructions",template.value);
-  el(advanced,"button","Restore instructions").onclick = () => {
+  function restoreInstructions() {
     template.value = instructions;
     template.oninput();
+  }
+  el(advanced,"button","Restore instructions").onclick = restoreInstructions;
+  reset.onclick = () => {
+    extra.value = "";
+    extra.oninput();
+    restoreInstructions();
   };
   const error = el(panel,"small");
   error.setAttribute("role","alert");
