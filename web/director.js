@@ -912,7 +912,8 @@ function director(t) {
   const explainError = message => /out of memory|outofmemory|memoryerror|\boom\b|allocation on device|cannot allocate memory|not enough memory/i.test(message)
     ? t.memoryError+"\n"+message : message;
   const fail = e => { error.textContent = t.error + "\n" + explainError(e.message); };
-  const writer = createWriter({ui,el,t,action:areas.action,read,write,uuid,current:()=>settings(draft),
+  const writer = createWriter({ui,el,t,action:areas.action,read,write,remove:name=>localStorage.removeItem(key+name),
+    uuid,current:()=>settings(draft),
     models:()=>{ revealModels(); details.scrollIntoView({block:"start"}); }});
   const selects = {};
   const downloads = createDownloads({ui,el,t,models,fields,selects,library,reload:async files=>{

@@ -643,14 +643,40 @@ with sync_playwright() as pw:
     def close_writer():
         page.locator(".writer .tools button").last.click()
 
+    template = page.locator(".writer details textarea").last
+    template_key = "BravikronH3Director.v1./.writerInstructions"
+    builtin = run("async () => (await import('/extensions/director/writer_prompt.js')).instructions")
+    previous = run("async () => [...(await import('/extensions/director/writer_defaults.js')).savedDefaults]")
+    assert len(previous) >= 4 and "walks slowly toward the boy" in previous[0]
+
+    def stored_template():
+        return run("key=>localStorage.getItem(key)", template_key)
+
+    for old in previous:
+        run("([key,text])=>localStorage.setItem(key,JSON.stringify(text))", [template_key,old])
+        page.reload()
+        run(start, audio)
+        assert template.input_value() == builtin and stored_template() is None
+        assert extra.input_value() == "Use a wide shot."
+
+    edited = previous[0] + " "
+    run("([key,text])=>localStorage.setItem(key,JSON.stringify(text))", [template_key,edited])
+    original_record = stored_template()
     page.reload()
     run(start, audio)
     run("key=>localStorage.removeItem(key)", model_key)
     open_writer([other,qwen,chosen])
+    assert template.input_value() == edited and stored_template() == original_record
+    page.locator(".writer summary").last.click()
+    page.get_by_role("button", name="Restore instructions", exact=True).click()
+    assert template.input_value() == builtin and stored_template() is None
     assert extra.input_value() == "Use a wide shot."
+    template.fill("My custom instructions")
+    assert json.loads(stored_template()) == "My custom instructions"
     page.locator(".writer summary").first.click()
     page.locator(".writer").get_by_role("button", name="Reset", exact=True).click()
     assert extra.input_value() == ""
+    assert template.input_value() == builtin and stored_template() is None
     assert model.evaluate("el=>el.selectedIndex") == 1
     assert run("key=>localStorage.getItem(key)", model_key) is None
     model.select_option(index=2)
@@ -659,8 +685,16 @@ with sync_playwright() as pw:
     open_writer([similar,chosen,other])
     assert model.evaluate("el=>el.selectedIndex") == 1 and download.is_hidden()
     close_writer()
+    # Simulate an update without changing the saved browser profile.
+    prompt_url = "**/writer_prompt.js"
+    updated = (WEB / "writer_prompt.js").read_text(encoding="utf-8").replace(
+        "Turn the idea", "New default: Turn the idea", 1)
+    page.route(prompt_url, lambda req: req.fulfill(content_type="text/javascript", body=updated))
     page.reload()
     run(start, audio)
+    assert template.input_value() == "New default: " + builtin and stored_template() is None
+    page.unroute(prompt_url)
+    print("Writer old defaults, exact custom edits, Restore and Reset across updates OK")
     open_writer([other,qwen,similar,chosen])
     assert extra.input_value() == ""
     assert model.evaluate("el=>el.selectedIndex") == 3

@@ -1,6 +1,7 @@
 import { api } from "../../scripts/api.js";
 import { runText, cancelText } from "./get_text.js";
 import { defaultModel, instructionText, instructions, writerGraph } from "./writer_prompt.js";
+import { savedDefaults } from "./writer_defaults.js";
 
 async function local(body,signal) {
   const response = await api.fetchApi("/bravikron/h3-director/writer",{
@@ -13,7 +14,7 @@ async function local(body,signal) {
   return result;
 }
 
-export function createWriter({ui,el,t,action,read,write,uuid,current,models}) {
+export function createWriter({ui,el,t,action,read,write,remove,uuid,current,models}) {
   const label = action.parentElement;
   const launch = el(label.parentElement,"button","Write with AI","insert");
   const undo = el(label.parentElement,"button","Undo","insert");
@@ -40,11 +41,16 @@ export function createWriter({ui,el,t,action,read,write,uuid,current,models}) {
   el(advanced,"summary","Advanced");
   const template = el(el(advanced,"label","Instructions"),"textarea");
   template.rows = 8;
-  template.value = read(".writerInstructions") || instructions;
-  template.oninput = () => write(".writerInstructions",template.value);
+  const saved = read(".writerInstructions");
+  if (saved === instructions || savedDefaults.has(saved)) restoreInstructions();
+  else template.value = saved || instructions;
+  template.oninput = () => {
+    if (template.value === instructions) remove(".writerInstructions");
+    else write(".writerInstructions",template.value);
+  };
   function restoreInstructions() {
     template.value = instructions;
-    template.oninput();
+    remove(".writerInstructions");
   }
   el(advanced,"button","Restore instructions").onclick = restoreInstructions;
   reset.onclick = () => {
