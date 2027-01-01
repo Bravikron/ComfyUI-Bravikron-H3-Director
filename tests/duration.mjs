@@ -24,7 +24,12 @@ const draft = {mode:"pika",gpu:12,format:"9:16",size:"medium",seconds:5,expert:{
   assert.equal(g.trimAudio.inputs.duration,124/24);
   assert.deepEqual(g[16].inputs.images,["trim",0]);
   assert.equal(internalFrames({...c,length:311}),345);
-  assert.ok(memoryWarning({...c,length:141}));
+  assert.equal(memoryWarning(c),false);
+  assert.ok(memoryWarning({...c,seconds:6,length:141}));
+  assert.equal(memoryWarning({...c,seconds:5.5,length:141}),false);
+  assert.ok(memoryWarning({...c,expert:{length:141},length:141}));
+  assert.equal(memoryWarning({...c,seconds:6,length:141,same:true}),false);
+  assert.equal(memoryWarning({...c,seconds:6,length:141,gpu:24}),false);
   for (const change of [{length:328},{photo:"other.png"},{lastPhoto:"end.png",lastFrame:"end.png"},
     {same:true},{recording:{file:"a.wav"}},{action:"integrated_multimodal_description: overall_soundscape: non_diegetic_music:"},
     {continuedFrom:null},{continuedFrom:{file:"../x.mp4"}},{continuation:{photo:c.photo}}]) {
@@ -75,7 +80,14 @@ for (const gpu of [8,12,16,24,32]) {
     [8,192],[9,209],[10,243],[12,294],[14,328],[maxSeconds,345],[90,345]]) {
     const s = settings({...draft,gpu,seconds});
     assert.equal(s.length,frames);
-    assert.equal(memoryWarning(s),gpu<=16 && frames>7*24);
+    assert.equal(memoryWarning(s),gpu<=16 && seconds>7);
+  }
+  for (let ticks=72; ticks<=345; ticks++) {
+    const seconds = ticks/24;
+    const preset = settings({...draft,gpu,seconds});
+    const expert = settings({...draft,gpu,seconds:5,expert:{length:ticks}});
+    assert.equal(memoryWarning(preset),gpu<=16 && seconds>7);
+    assert.equal(memoryWarning(expert),gpu<=16 && expert.length>7*24);
   }
   for (const [length,expected] of [[0,73],[73,73],[245,243],[345,345],[400,345]])
     assert.equal(settings({...draft,gpu,expert:{length}}).length,expected);

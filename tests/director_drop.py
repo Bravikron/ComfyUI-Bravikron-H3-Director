@@ -449,12 +449,31 @@ with sync_playwright() as pw:
     frames.fill("175")
     frames.press("Enter")
     assert frames.input_value() == "175" and not adjustment.text_content()
+    assert page.locator(".duration .hint").is_visible()
     print("Fixed frame limit, nearest count and More > Expert > Frames guidance OK")
     page.locator(".duration button").last.click()
     assert duration.text_content() == "10.125 s · 243 frames"
     assert page.locator(".duration .hint").is_visible()
     assert page.locator("header .primary").is_enabled()
     field = page.locator(".duration input")
+    field.fill("7")
+    field.press("Enter")
+    assert duration.text_content() == "7.292 s · 175 frames"
+    assert not page.locator(".duration .hint").is_visible()
+    run("""async () => {
+      const {profileControls,settings} = await import('/extensions/director/profiles.js');
+      const more = document.createElement('details');
+      more.append(document.createElement('summary'));
+      const profile = profileControls({more,t:{},read:()=>0,custom:more,
+        el:(parent,tag)=>parent.appendChild(document.createElement(tag))});
+      const heavy = settings({...draft(),expert:{width:1024,height:992},gpu:16,seconds:7});
+      const original = window.confirm;
+      window.confirm = () => false;
+      try {
+        if (profile.confirmLoad(heavy)) throw Error('Skipped heavy clip confirmation');
+        if (!profile.confirmLoad({...heavy,expert:{length:175}})) throw Error('Duplicate warning');
+      } finally { window.confirm = original; }
+    }""")
     for seconds, actual in [("8","8.000 s · 192 frames"),("12","12.250 s · 294 frames"),
                             ("15","14.375 s · 345 frames"),("4","3.750 s · 90 frames")]:
         field.fill(seconds)

@@ -41,7 +41,11 @@ export function fallback(s) {
 }
 export const contextFrames = s => s.continuation && !fallback(s) ? lead : 0;
 export const internalFrames = s => s.length + (contextFrames(s) ? extra : 0);
-export const memoryWarning = s => s.gpu <= 16 && internalFrames(s)/s.fps > 7;
+export function memoryWarning(s) {
+  // Presets use the chosen duration. Only Expert Frames uses the rounded count.
+  const seconds = s.expert?.length != null ? s.length/s.fps : s.seconds;
+  return s.gpu <= 16 && seconds + (internalFrames(s)-s.length)/s.fps > 7;
+}
 export const lastWords = speech => speech?.trim().split(/\s+/).slice(-2).join(" ") || "";
 export function restoreTiming(saved) {
   if (!saved) return {};
