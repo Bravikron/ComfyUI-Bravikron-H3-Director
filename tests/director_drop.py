@@ -271,6 +271,17 @@ with sync_playwright() as pw:
         assert preview.evaluate("img => img.complete && img.naturalWidth > 0")
         images.add(preview.evaluate("img => img.src"))
     assert len(guide_links) == len(images) == 2
+    readme = (WEB.parent / "README.md").read_text(encoding="utf-8")
+    heading = "Times from other people"
+    table = manual.get_by_role("table").filter(has_text="tinbesiberkarat")
+    assert manual.get_by_role("heading",name=heading).count() == 1 and heading in readme
+    assert table.locator("tr").count() == 3
+    for cell in table.locator("td").all_text_contents():
+        assert cell in readme.split(heading)[1].split("###")[0]
+    video = "https://youtu.be/pzSDDa9tiBQ"
+    assert video in readme and manual.locator(f'a[href="{video}"]').count() == 1
+    for phrase in ("Minimize", "Load clip", "1216 × 672 leaves"):
+        assert phrase in manual.locator("main").inner_text() and phrase in readme
     manual.close()
     print("Fresh labels, guide and guide image after reload OK")
     wait = page.wait_for_function

@@ -4,7 +4,7 @@
 <img id="director-preview" alt="Bravikron H3 Director window">
 <script>document.getElementById("director-preview").src = "director.png?t=" + Date.now();</script>
 <noscript><img src="director.png" alt="Bravikron H3 Director window"></noscript>
-<!-- Short demo clip goes here. -->
+<p><a href="https://youtu.be/pzSDDa9tiBQ">Watch on YouTube</a></p>
 <p><strong>Before you download</strong> — The <a href="https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE">MiniMax H3 Community License</a> excludes the EU, the UK, South Korea and the US. If you are in one of these regions, <a href="https://platform.minimax.io/h3-license">request permission from MiniMax</a> before use.</p>
 <h2>Install Director</h2>
 <p>Install ComfyUI first. Choose one method to install Director.</p>
@@ -23,6 +23,7 @@
 <li>Click <strong>Make</strong>.</li>
 </ol>
 <p><strong>Download all missing</strong> in Models covers only H3. Download Qwen3-VL 4B (5.2 GB) separately in <strong>More → Models</strong> for Write with AI. SeedVR2 downloads are separate in <strong>Upscale</strong>.</p>
+<p>Click <strong>Minimize</strong> (−) to work in ComfyUI while Director keeps your draft and scroll position. Queued clips, renders, downloads and Write with AI keep running. Click <strong>Director</strong> at the bottom right to see the window again and check the clip’s progress.</p>
 <h3>Five useful terms</h3>
 <ul><li>A <strong>node</strong> is a box on the ComfyUI canvas that performs a task.</li>
 <li>A <strong>seed</strong> is the number that sets the random starting point for a clip.</li>
@@ -93,6 +94,7 @@
 <p>If needed, install <a href="https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler#-installation">SeedVR2</a> through ComfyUI Manager and restart ComfyUI. Download its models in <strong>Upscale</strong>.</p>
 <p>To change the mix, select the AI clip and click <strong>Adjust strength</strong>. If <strong>Reuse saved AI detail</strong> appears, leave it checked to skip another AI pass. Keep the original clip.</p>
 <h3>Find your clips</h3>
+<p>Drop a Director JSON or MP4 anywhere in the window, or click <strong>Load clip</strong> beside <strong>Recent clips</strong>. This works like <strong>Use settings</strong>, even for older shots outside the last 30 clips. If the MP4 has no saved settings, try its matching JSON file.</p>
 <p>Click a thumbnail to play it. <strong>Use settings</strong> brings back the shot, and <strong>Open folder</strong> shows the MP4 and JSON files in <code>output/H3/Director</code>. Keep your original images in <code>input/H3Director</code> so Director can load them again.</p>
 <h2>Something went wrong</h2>
 <div><table><tr><th>Problem</th><th>What to try</th></tr><tr><td>The node is red.</td><td>Check that the folder contains <code>__init__.py</code> directly inside it. Fully stop ComfyUI and start it again. Refreshing the page alone will not load the node.</td></tr><tr><td>A model is missing.</td><td>Open <strong>More → Models</strong>. Click <strong>Download</strong> or select the file you already have. For SeedVR2, open <strong>Upscale</strong>.</td></tr><tr><td>I ran out of GPU memory.</td><td>Try <strong>Small</strong> and <strong>3 s</strong>. Close other apps that use the GPU. For upscaling, try <strong>Quick</strong>.</td></tr><tr><td>My clip takes too long.</td><td>Try <strong>Fast</strong>, <strong>Small</strong> and <strong>3 s</strong>. Set <strong>Variations</strong> to 1.</td></tr><tr><td>The face changes.</td><td>Try a clear photo of one face. Keep the shot short and describe small movements.</td></tr></table></div>
@@ -101,6 +103,12 @@
 <div><table><tr><th>Task</th><th>Time</th></tr><tr><td>Pika, text only, 9:16 Medium, 5 s</td><td>152 s</td></tr><tr><td>Pika, first and last frame, 16:9 Medium, 7 s, with dialogue</td><td>298 s</td></tr><tr><td>Pika, Medium (0.59 MP), 10 s (243 frames)</td><td>7 min 46 s</td></tr><tr><td>Pika, Large (1.03 MP), 10 s (243 frames)</td><td>20 min 27 s</td></tr><tr><td>Variations, 2 clips, Pika, text only, 9:16 Medium, 5 s each</td><td>156 s and 139 s</td></tr><tr><td>Pika, text only, 9:16 Medium, 5 s with one H3 style LoRA at strength 1.1 and a trigger word</td><td>156 s</td></tr><tr><td>Quick upscale with all other custom nodes disabled</td><td>3 s</td></tr><tr><td>Quick to 1080p, 124 frames</td><td>6 s</td></tr><tr><td>AI detail, Balanced, 576 × 1024 to 1080 × 1920, 124 frames in four overlapping parts of 33</td><td>332 s</td></tr><tr><td>AI detail, Balanced, 1024 × 576 to 1920 × 1080, 175 frames</td><td>599 s</td></tr><tr><td>Earlier SeedVR2 version, same size and frame count</td><td>667 s</td></tr><tr><td>Adjust strength with saved detail</td><td>6 s</td></tr></table></div>
 <p>We disabled all other custom nodes for the style LoRA test and the 3 s Quick upscale test. We saw no slowdown with that LoRA.</p>
 <p>Both Pika variations appeared in the queue and in Recent clips in order. We saw no visible joins in the Balanced test. We also downloaded a model and saw <strong>Ready to use</strong> without restarting ComfyUI.</p>
+<h3>Times from other people</h3>
+<div><table>
+<tr><th>GPU</th><th>Settings</th><th>Time</th><th>Reported by</th></tr>
+<tr><td>RTX 5070 Ti</td><td>Pika, 448 × 800, 10 s</td><td>about 110 s</td><td>tinbesiberkarat, Reddit</td></tr>
+<tr><td>RTX 5090</td><td>Linux, Pika, 14 s with SeedVR2 to 1080p</td><td>7 min 20 s</td><td>BriTech728, Civitai</td></tr>
+</table></div>
 <h3>RTX 5090 community test</h3>
 <p>A Director user tested the turbo8 model at 1216 × 672 with 345 frames and both a first and a last photo. We share these results with their permission. They ran each setting once.</p>
 <div><table><tr><th>Steps</th><th>Time</th></tr><tr><td>20</td><td>536 s</td></tr><tr><td>8</td><td>227 s</td></tr></table></div>
@@ -111,6 +119,7 @@
 <p>In <strong>More → Your GPU</strong>, the 8 GB and 12 GB profiles offer the same sizes and lengths as 16 GB. Choosing a profile does not set a memory limit.</p>
 <p>Every GPU profile supports 73 to 345 frames. Choose 3, 5, 7 or 10 seconds, or enter a duration up to 14.375 seconds. Director rounds to the nearest supported frame count at 24 fps and shows the actual duration. For example, 10 seconds gives 243 frames (10.125 s). Longer clips may need more memory, especially on 8, 12 and 16 GB cards. If memory runs out, reduce the length or size.</p>
 <p>Each size shows its resolution and megapixels. Choose <strong>Custom</strong> and enter width and height in pixels. Use Tab to move from width to height. Director checks both numbers together when you leave the pair, press Enter or click <strong>Make</strong>. An empty or invalid field reverts to its last valid value. If Director adjusts the size, it shows the requested and final values and explains why. Choose a size preset to clear the custom dimensions. On 24 GB or 32 GB+ profiles, More also offers XL and shortcuts for 12 and 14 seconds.</p>
+<p>With <strong>Custom</strong>, the selected format stays highlighted only if the final dimensions match its ratio exactly. For example, 1216 × 672 leaves the 16:9 button unlit.</p>
 <p><strong>Still untested by us</strong> — XL, Expert and Full AI upscaling.</p>
 <h2>Changelog</h2>
 <h3>0.13.1 beta</h3>

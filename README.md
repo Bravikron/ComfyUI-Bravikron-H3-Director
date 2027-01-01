@@ -18,7 +18,7 @@ Use **ComfyUI 0.48.2** (the version we tested) or a newer version with built-in 
 
 [![Orange robot holding a sign that says Bravikron H3 Director](web/cover.jpg)](https://bravikron.com/h3-director/)
 
-[Watch the demo](https://bravikron.com/h3-director/) · [See it on Civitai](https://civitai.com/models/3096020/bravikron-h3-director)
+[Watch on YouTube](https://youtu.be/pzSDDa9tiBQ) · [Watch the demo](https://bravikron.com/h3-director/) · [See it on Civitai](https://civitai.com/models/3096020/bravikron-h3-director)
 
 Demo clip made with AI: MiniMax H3 in Bravikron H3 Director.
 
@@ -47,6 +47,8 @@ Inside ComfyUI, check that this file exists at `custom_nodes/ComfyUI-Bravikron-H
 6. Click **Make**.
 
 **Download all missing** in Models covers only H3. Download Qwen3-VL 4B (5.2 GB) separately in **More → Models** for Write with AI. SeedVR2 downloads are separate in **Upscale**.
+
+Click **Minimize** (−) to work in ComfyUI while Director keeps your draft and scroll position. Queued clips, renders, downloads and Write with AI keep running. Click **Director** at the bottom right to see the window again and check the clip’s progress.
 
 ### Five useful terms
 
@@ -201,6 +203,8 @@ To change the mix, select the AI clip and click **Adjust strength**. If **Reuse 
 
 ### Find your clips
 
+Drop a Director JSON or MP4 anywhere in the window, or click **Load clip** beside **Recent clips**. This works like **Use settings**, even for older shots outside the last 30 clips. If the MP4 has no saved settings, try its matching JSON file.
+
 Click a thumbnail to play it. **Use settings** brings back the shot, and **Open folder** shows the MP4 and JSON files in `output/H3/Director`. Keep your original images in `input/H3Director` so Director can load them again.
 
 The MP4 may contain your prompt, workflow, settings and file references, so before sharing run `ffmpeg -i clip.mp4 -map 0:v:0 -map "0:a:0?" -map_metadata -1 -c copy share.mp4` and share only `share.mp4`.
@@ -238,6 +242,13 @@ We disabled all other custom nodes for the style LoRA test and the 3 s Quick ups
 
 Both Pika variations appeared in the queue and in Recent clips in order. We saw no visible joins in the Balanced test. We also downloaded a model and saw **Ready to use** without restarting ComfyUI.
 
+### Times from other people
+
+| GPU | Settings | Time | Reported by |
+| --- | --- | --- | --- |
+| RTX 5070 Ti | Pika, 448 × 800, 10 s | about 110 s | tinbesiberkarat, Reddit |
+| RTX 5090 | Linux, Pika, 14 s with SeedVR2 to 1080p | 7 min 20 s | BriTech728, Civitai |
+
 ### RTX 5090 community test
 
 A Director user tested the turbo8 model at 1216 × 672 with 345 frames and both a first and a last photo. We share these results with their permission. They ran each setting once.
@@ -264,6 +275,8 @@ In **More → Your GPU**, the 8 GB and 12 GB profiles offer the same sizes and l
 Every GPU profile supports 73 to 345 frames. Choose 3, 5, 7 or 10 seconds, or enter a duration up to 14.375 seconds. Director rounds to the nearest supported frame count at 24 fps and shows the actual duration. For example, 10 seconds gives 243 frames (10.125 s). Longer clips may need more memory, especially on 8, 12 and 16 GB cards. If memory runs out, reduce the length or size.
 
 Each size shows its resolution and megapixels. Choose **Custom** and enter width and height in pixels. Use Tab to move from width to height. Director checks both numbers together when you leave the pair, press Enter or click **Make**. An empty or invalid field reverts to its last valid value. If Director adjusts the size, it shows the requested and final values and explains why. Choose a size preset to clear the custom dimensions. On 24 GB or 32 GB+ profiles, More also offers XL and shortcuts for 12 and 14 seconds.
+
+With **Custom**, the selected format stays highlighted only if the final dimensions match its ratio exactly. For example, 1216 × 672 leaves the 16:9 button unlit.
 
 **Still untested by us** — XL, Expert and Full AI upscaling.
 
