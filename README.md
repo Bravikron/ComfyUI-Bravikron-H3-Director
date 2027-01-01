@@ -142,7 +142,7 @@ The usual **Run** still opens Director with the connected text. Both methods ask
 
 **Continue** uses the last 22 frames and their sound to start a separate clip. Director trims that opening and the extra frames at the end. A 124-frame clip takes 158 frames to generate. The duration and timed photos refer to the saved clip. Progress shows the number of frames generated.
 
-When you hear the end of a line, check the suggested words above Dialogue. Edit or clear them before you click Make. Type only the new line in Dialogue. Director marks a quiet opening automatically.
+If the previous clip has dialogue and ends with sound, check the field above Dialogue. Director suggests the last two words when the ending is close in volume to the loudest parts of the clip. Quieter background sound leaves the field empty. Add, edit or clear the words you hear, then type the new line in Dialogue. Director marks a silent opening automatically.
 
 Director uses the starting photo alone if the internal length would exceed 345 frames, you change the start, set an ending, add a recording, use a complete H3 prompt or the source becomes unavailable. Keep the saved start photo for this fallback.
 

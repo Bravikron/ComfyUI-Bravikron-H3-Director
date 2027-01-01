@@ -1229,7 +1229,8 @@ function director(t) {
       const previous = readyPrompt(item.settings.action || "") ? "" : lastWords(item.settings.speech);
       const start = "H3Director/"+photo.name;
       await restore({...item.settings,seed:nextSeed,photo:start,
-        continuation:{photo:start,digest:source?.digest,quiet:source?.quiet,words:previous,hasWords:!!previous},
+        continuation:{photo:start,digest:source?.digest,quiet:source?.quiet,
+          words:source?.suggestWords ? previous : "",hasWords:!!previous},
         continuedFrom:{file:item.file,revision:item.revision,id:item.settings.id},
         action:"",speech:"",recording:null,timedPhotos:[],lastFrame:"",lastPhoto:"",same:false});
       status.textContent = t.continued;

@@ -93,13 +93,47 @@ class TestJoin(unittest.TestCase):
         path.with_suffix(".json").write_text(json.dumps(data))
         self.assertEqual(media.completed_cost(path, 1, 1), 158*160*96)
 
+    def test_dialogue_and_ambience(self):
+        audio = np.zeros((2, 48000*3), np.float32)
+        audio[0, :24000] = 0.25
+        self.assertEqual(media.opening_audio(audio), (True, False))
+        for db, suggest in ((-13.9, True), (-14.1, False), (-45, False)):
+            audio[1, -44000:] = 0.25 * 10**(db/20)
+            self.assertEqual(media.opening_audio(audio), (False, suggest))
+        audio[1, -44000:] = 0
+        audio[1, -44960:-44000] = 0.25
+        self.assertEqual(media.opening_audio(audio), (True, False))
+        audio[1, -960:] = 0.25
+        self.assertEqual(media.opening_audio(audio), (False, True))
+
+    @unittest.skipUnless(os.getenv("DIRECTOR_CONTINUE_DIR"), "local fisherman clips")
+    def test_fisherman_with_surf(self):
+        folder = Path(os.environ["DIRECTOR_CONTINUE_DIR"])
+        def audio(path):
+            with av.open(str(path)) as clip:
+                frames = clip.streams.video[0].frames
+            return join.soundtrack(path, 0, frames * join.RATE // 24)
+
+        talking = audio(folder.parents[2]/"input"/"Continue_source"/"source.mp4")
+        self.assertEqual(media.opening_audio(talking), (False, True))
+        for seed in range(3, 7):
+            clip = audio(folder/f"V_Pika_{seed:05d}_.mp4")
+            self.assertEqual(media.opening_audio(clip), (True, False))
+        clip = audio(folder/"V_Pika_00003_.mp4")
+        t = np.arange(clip.shape[1])/join.RATE
+        noise = np.random.default_rng(42).standard_normal(len(t))
+        surf = np.convolve(noise, np.hanning(33), "same")*(0.45+0.35*np.sin(2*np.pi*t/3.6))
+        surf /= surf.std()
+        for db in (-24, -30, -40, -55, -60):
+            self.assertEqual(media.opening_audio(clip + surf * 10**(db/20)), (False, False), db)
+
     def test_continuation_info(self):
         for name, options, quiet in [("voice", {}, False), ("quiet", {"noise": True}, True),
                                      ("early", {"frames": 48}, True)]:
             path = self.make(name, **options)
             stamp = str(path.stat().st_mtime_ns)
             info = media.continuation_info(path.name, stamp)
-            self.assertEqual(info, {"quiet": quiet, "digest": media.media_digest(path)})
+            self.assertEqual(info, {"quiet": quiet, "suggestWords": not quiet, "digest": media.media_digest(path)})
             for args in [(path.name, "old"), (path.name, stamp, "other"), ("../bad.mp4", stamp)]:
                 with self.assertRaises(ValueError):
                     media.continuation_info(*args)

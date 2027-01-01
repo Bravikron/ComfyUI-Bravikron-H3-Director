@@ -372,6 +372,25 @@ async def join(request):
         return web.json_response({"error": TEXT["joinFailed"]}, status=409)
 
 
+def opening_audio(audio):
+    """Separate an inaudible tail from a background below dialogue level."""
+    import numpy as np
+    rate = director_join.RATE
+    tail = audio[:, -22 * rate // 24:]
+
+    def strongest(samples):
+        # End-align 20 ms RMS windows. Keep stereo channels separate.
+        window = rate // 50
+        padded = np.pad(samples, ((0, 0), (-samples.shape[1] % window, 0)))
+        return np.mean(padded.reshape(-1, window)**2, axis=1).max()
+
+    peak = strongest(tail)
+    # A short sound above -50 dBFS or sustained ambience above -65 dBFS
+    # rules out silence. Only suggest words within 14 dB of the clip peak.
+    quiet = bool(peak < 1e-5 and np.mean(tail**2, axis=1).max() < 10**(-65/10))
+    return quiet, bool(not quiet and peak >= strongest(audio) * 10**(-14/10))
+
+
 def continuation_info(name, revision, job=None):
     """Check the selected Director file before building a LoadVideo graph."""
     path = source(name)
@@ -385,18 +404,12 @@ def continuation_info(name, revision, job=None):
         if track.average_rate != 24 or not 22 <= track.frames <= 345 or not container.streams.audio:
             raise ValueError(TEXT["noSource"])
         count = track.frames
-    # Match TrimAudioDuration's decoded sample clock. Ignore codec noise,
-    # but preserve short sounds in either channel (20 ms RMS, -50 dBFS).
-    import numpy as np
-    rate = director_join.RATE
-    audio = director_join.soundtrack(path, 0, count * rate // 24)[:, -22 * rate // 24:]
-    window = rate // 50
-    padded = np.pad(audio, ((0, 0), (0, -audio.shape[1] % window)))
-    quiet = bool(np.mean(padded.reshape(-1, window)**2, axis=1).max() < 1e-5)
+    audio = director_join.soundtrack(path, 0, count * director_join.RATE // 24)
+    quiet, suggest = opening_audio(audio)
     digest = media_digest(path)
     if str(path.stat().st_mtime_ns) != revision:
         raise ValueError(TEXT["noSource"])
-    return {"quiet": quiet, "digest": digest}
+    return {"quiet": quiet, "suggestWords": suggest, "digest": digest}
 
 
 @routes.post(BASE + "/continuation")

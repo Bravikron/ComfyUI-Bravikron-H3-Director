@@ -738,7 +738,7 @@ with sync_playwright() as pw:
         if (path.endsWith('/clips')) return Response.json({seed:{},items:[
           {file:'long.mp4',settings:saved,revision:'1',time:1}]});
         if (path.endsWith('/downloads')) return Response.json({items:[],extension:false});
-        if (path.endsWith('/continuation')) return Response.json({digest:'abc',quiet:false});
+        if (path.endsWith('/continuation')) return Response.json({digest:'abc',quiet:false,suggestWords:!!window.voiceAtEnd});
         if (path.endsWith('/last-frame')) return new Response(files.p);
         if (path==='/upload/image') return Response.json({name:'continued.png'});
         if (path.startsWith('/models/')) return Response.json(['model.safetensors']);
@@ -758,6 +758,12 @@ with sync_playwright() as pw:
     page.get_by_role("button", name=labels["continue"], exact=True).click()
     wait("draft().continuedFrom?.id==='parent' && !ui.querySelector('header .primary').disabled && !ui.querySelector('main .photo img').hidden")
     carry = page.get_by_label(labels["carry"])
+    assert carry.is_visible() and carry.input_value() == ""
+    carry.fill("manual")
+    assert run("draft().continuation.words==='manual'")
+    run("window.voiceAtEnd=true")
+    page.get_by_role("button", name=labels["continue"], exact=True).click()
+    wait("draft().continuation?.words==='for me.' && !ui.querySelector('header .primary').disabled")
     assert carry.input_value() == "for me."
     carry.fill("me.")
     assert duration.text_content() == "12.250 s · 294 frames"
