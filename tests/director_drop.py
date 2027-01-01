@@ -246,7 +246,17 @@ def check_clip_import(page, start, audio):
     drop(raw,"old.mp4")
     ready()
     assert run("draft().action==='Outside recent clips' && !leaks")
-    print("Load clip picker, drops, embedded MP4, verified sidecar, missing photo and rejection OK")
+    guided = dict(saved, continuedFrom=dict(file="parent.mp4", revision="123"),
+                  contextFrames=22, continuation=dict(photo=saved["photo"], digest="a"*64,
+                  quiet=False, words="Two words", hasWords=True))
+    for content, name in [(record(guided), "new.json"), (movie(guided), "new.mp4")]:
+        drop(content, name)
+        ready()
+        assert page.get_by_label(labels["carry"]).input_value() == "Two words"
+        assert run("draft().continuedFrom.file==='parent.mp4' && !draft().contextFrames")
+        page.get_by_label(labels["carry"]).fill("")
+        assert run("draft().continuation.words===''")
+    print("Load clip picker, drops, embedded MP4, guided clips, verified sidecar, missing photo and rejection OK")
 
 
 with sync_playwright() as pw:
@@ -704,7 +714,7 @@ with sync_playwright() as pw:
       const {api} = await import('/scripts/api.js');
       window.hold=false;
       const saved = {...draft(),seconds:12,length:294,fps:24,expert:{},width:576,height:1024,
-                     gpu:12,id:'parent',loras:[],photo:'old.png',action:'Walk',speech:'Wait for me.'};
+                     gpu:12,locked:false,id:'parent',loras:[],photo:'old.png',action:'Walk',speech:'Wait for me.'};
       api.fetchApi = async (path,opts) => {
         if (path.endsWith('/clips')) return Response.json({seed:{},items:[
           {file:'long.mp4',settings:saved,revision:'1',time:1}]});
@@ -752,7 +762,33 @@ with sync_playwright() as pw:
     assert run("renderJob.prompt[10].inputs.width===1216 && renderJob.prompt[10].inputs.height===672")
     assert values() == ["1216","672"]
     assert page.locator("pre").text_content().startswith(labels["memoryError"])
-    print("Long Continue, non-blocking Make and memory guidance OK")
+    run("""async () => {
+      const {api} = await import('/scripts/api.js');
+      const old = api.fetchApi;
+      const saved = renderJob.extra_data.extra_pnginfo.h3_director;
+      window.retrySource = structuredClone(saved);
+      window.changed = false;
+      api.fetchApi = async (path,opts) => {
+        if (path.endsWith('/clips')) return Response.json({seed:{},items:[
+          {file:'child.mp4',settings:saved,revision:'2',time:2}]});
+        if (changed && path.endsWith('/continuation')) return Response.json(null);
+        return old(path,opts);
+      };
+      window.renderJob=null;
+      showDirector();
+    }""")
+    wait("!ui.querySelector('header .primary').disabled && ui.querySelector('.rail button')?.dataset.file==='child.mp4'")
+    redo = page.get_by_role("button", name=labels["redo"], exact=True)
+    redo.click()
+    wait("window.renderJob && ui.querySelector('pre').textContent.includes('CUDA')")
+    assert run("renderJob.prompt.source.inputs.file==='H3/Director/long.mp4 [output]' && renderJob.prompt.trim.inputs.length===294")
+    assert run("renderJob.prompt_id!==retrySource.id && renderJob.prompt[7].inputs.noise_seed!==retrySource.seed")
+    run("window.changed=true; window.renderJob=null")
+    redo.click()
+    wait("window.renderJob && ui.querySelector('pre').textContent.includes('CUDA')")
+    assert run("!renderJob.prompt.guide && renderJob.prompt[5].inputs.image===retrySource.photo && renderJob.prompt[10].inputs.length===294")
+    assert page.get_by_text(labels["changedSource"], exact=True).is_visible()
+    print("Long Continue, Redo from original parent, missing source fallback and memory guidance OK")
     run("""async () => {
       const {api} = await import('/scripts/api.js');
       const old = api.fetchApi;

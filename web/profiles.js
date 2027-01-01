@@ -400,8 +400,9 @@ export function redoSettings(saved, restored, id, newSeed) {
 export function graph(s,type) {
   const {width,height,length,action} = s;
   const offset = contextFrames(s);
-  const c = offset && s.continuation;
-  const speech = c && !c.quiet && c.words ? [c.words.trim(),s.speech.trim()].filter(Boolean).join(" ") : s.speech;
+  const c = offset ? s.continuation : null;
+  const speech = c && !c.quiet && c.words
+    ? [c.words.trim(),s.speech.trim()].filter(Boolean).join(" ") : s.speech;
   const voice = speech.trim() ? "The subject says exactly " + JSON.stringify(speech.trim()) + "." : s.recording ? "" : "No speech.";
   const placed = action.includes("[line]");
   const scene = placed ? action.replace("[line]",() => voice).replaceAll("[line]","") : action.trim()+(voice ? " "+voice : "");

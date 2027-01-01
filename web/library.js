@@ -106,10 +106,10 @@ export function createLibrary({t,el,main,ui,read,write,request,fail,clearError,r
   const library = el(ui,"section","","library");
   const title = el(library,"div","","libraryTitle");
   el(title,"b",t.recent);
+  const loadClip = el(title,"button",t.loadClip);
   const redo = el(title,"button",t.redo);
   redo.title = t.redoHint;
   redo.onclick = () => submit("redo",selected);
-  const loadClip = el(title,"button",t.loadClip);
   const remove = el(title,"button",t.delete,"delete");
   let deleting = false;
   const folder = el(title,"button",t.folder);

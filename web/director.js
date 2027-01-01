@@ -1225,7 +1225,7 @@ function director(t) {
       if (!item.settings.locked) {
         do { nextSeed = newSeed(); } while (nextSeed === item.settings.seed || nextSeed === draft.seed);
       }
-      const source = await inspectSource({...item,id:item.settings.id});
+      const source = await inspectSource({file:item.file,revision:item.revision,id:item.settings.id});
       const previous = readyPrompt(item.settings.action || "") ? "" : lastWords(item.settings.speech);
       const start = "H3Director/"+photo.name;
       await restore({...item.settings,seed:nextSeed,photo:start,
