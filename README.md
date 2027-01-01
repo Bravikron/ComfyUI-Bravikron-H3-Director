@@ -1,14 +1,11 @@
-# Bravikron H3 Director · 0.13.1 beta
+# Bravikron H3 Director · 0.13.2 beta
 
-## What's new in 0.13.1 beta
+## What's new in 0.13.2 beta
 
-- **Write with AI** asks the model to avoid extra actions. If the main character is missing from the first photo, the model is asked to name the edge of the frame they enter from.
-- **Write with AI** remembers your model choice. Add guidance under **Your own instructions**. **Reset** clears that guidance and restores the latest built-in instructions.
-- **Custom** now sits beside the size presets. You can move between width and height without triggering an adjustment. If it adjusts either value, it shows what changed and why.
-- **Join** can now remove up to three repeated frames where a **Continue** clip starts, helping smooth cuts after motion.
-- Director now blocks more single-key shortcuts from other custom nodes while you type in text and number fields.
-- If you enter more than 345 frames in **More → Expert → Frames**, Director explains that the limit applies to every GPU.
-- Long model and preset names fit better in narrow windows. **More** now includes **Discussions** and **Star on GitHub** links.
+- **Minimize** keeps Director running while you work in ComfyUI. The button near the bottom left shows progress, Ready or Error.
+- **Load clip** restores a shot from a Director MP4 or JSON file. You can also drop the file anywhere in Director.
+- **Custom** keeps the selected format highlighted when the final aspect ratio is within 3% of it.
+- Director refreshes its labels and guide after updates.
 
 ## About Director
 
@@ -282,7 +279,17 @@ With **Custom**, the selected format stays highlighted if the final aspect ratio
 
 ## Changelog
 
-[0.13.1 beta](#whats-new-in-0131-beta)
+[0.13.2 beta](#whats-new-in-0132-beta)
+
+### 0.13.1 beta
+
+- **Write with AI** asks the model to avoid extra actions. If the main character is missing from the first photo, the model is asked to name the edge of the frame they enter from.
+- **Write with AI** remembers your model choice. Add guidance under **Your own instructions**. **Reset** clears that guidance and restores the latest built-in instructions.
+- **Custom** now sits beside the size presets. You can move between width and height without triggering an adjustment. If it adjusts either value, it shows what changed and why.
+- **Join** can now remove up to three repeated frames where a **Continue** clip starts, helping smooth cuts after motion.
+- Director now blocks more single-key shortcuts from other custom nodes while you type in text and number fields.
+- If you enter more than 345 frames in **More → Expert → Frames**, Director explains that the limit applies to every GPU.
+- Long model and preset names fit better in narrow windows. **More** now includes **Discussions** and **Star on GitHub** links.
 
 ### 0.13.0
 
