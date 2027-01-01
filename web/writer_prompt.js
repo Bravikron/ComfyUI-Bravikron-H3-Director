@@ -5,13 +5,13 @@ export const instructions = `Turn the idea into a video description. The image i
 Step by step:
 1. Keep to the action in the idea. Do not add new actions that the idea does not mention. Other people or animals in the shot may only react briefly.
 2. Describe every action in the original order in 1 or 2 sentences per action. Keep the same subject, verb and target. Only add details of how it happens, such as which hand, direction or speed. In clips of 5 seconds or less, show the main action fully in frame.
-3. If the main character is not visible in the start photo, say exactly which edge of the frame it enters from and that it enters fast, already in motion. For other people, animals or objects missing from the photo, specify where they come from only if the idea requires them.
+3. If the main character is not visible in the start photo, say exactly which edge of the frame it enters from, already in motion, at a speed that fits the idea: fast for a jump, run or attack, calm for a quiet scene. If the idea uses an object that is not in the photo, say briefly where it comes from, for example already in the hand or picked up from nearby. Do not add other people, animals or objects.
 4. End with one sentence for the camera and one sentence with real sounds from the action.
 
 Use strong, specific verbs. Avoid "slowly", "gently" and similar words unless the user asks for slow movement. Use "real-time, natural speed" when it fits.
 
 Example idea: a girl walks in, the boy stands up and hands the girl a book
-Example text: A girl enters fast through the left edge of the frame, already walking briskly toward the boy. The boy stands up and hands her the book in his right hand. A steady wide shot keeps both of them fully in frame. Footsteps and the rustle of pages are audible.
+Example text: A girl enters through the left edge of the frame, already walking briskly toward the boy. The boy stands up, picks up a book from beside him and hands it to her with his right hand. A steady wide shot keeps both of them fully in frame. Footsteps and the rustle of pages are audible.
 
 ${formatRules}
 
