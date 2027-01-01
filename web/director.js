@@ -1290,6 +1290,7 @@ function director(t) {
       const up = kind === "upscale";
       const id = uuid();
       if (kind === "make") {
+        profile.commitSize();
         if (!draft.action.trim()) throw new Error(t.need);
         if (draft.photo && img.hidden) throw new Error(missing(t.missingFirst,draft.photo));
         if (!seed.validity.valid) { more.open = true; throw new Error(t.badSeed); }

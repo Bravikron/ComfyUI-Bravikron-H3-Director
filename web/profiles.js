@@ -175,8 +175,26 @@ export function profileControls({t,more,custom,draft,el,request,render,save,read
   el(expert,"summary",t.expert);
   const grid = el(expert,"div","","expertGrid");
   const inputs = {};
+  const sizeFields = ["width","height"];
+  let editingSize = false;
+  function commitSize() {
+    if (!editingSize) return;
+    editingSize = false;
+    const before = settings(draft);
+    const requested = {};
+    for (const key of sizeFields) {
+      const value = inputs[key].valueAsNumber;
+      requested[key] = Number.isFinite(value) ? value : before[key];
+    }
+    const actual = settings({...draft,expert:{...draft.expert,...requested}});
+    const changes = sizeFields.filter(key => requested[key] !== actual[key])
+      .map(key => t["field_"+key]+" "+requested[key]+" → "+actual[key]);
+    sizeNote.textContent = changes.length ? t.adjusted+" "+changes.join(" · ") : "";
+    draft.expert = {...draft.expert,width:actual.width,height:actual.height};
+    save(); render();
+  }
   for (const name of fields) {
-    const dimension = name === "width" || name === "height";
+    const dimension = sizeFields.includes(name);
     const label = el(dimension ? custom : grid,"label",t["field_"+name]);
     label.title = t["tip_"+name];
     const options = name === "sampler" ? samplers : name === "scheduler" ? [...schedulers,"manual"] : null;
@@ -188,21 +206,23 @@ export function profileControls({t,more,custom,draft,el,request,render,save,read
       input.step = name.startsWith("shift") ? "0.01" : "1";
       input.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); input.blur(); } };
     }
+    if (dimension) {
+      input.onfocus = input.oninput = () => {
+        editingSize = true;
+        sizeNote.textContent = t.customSizeHint;
+      };
+      input.onblur = e => {
+        if (e.relatedTarget !== inputs.width && e.relatedTarget !== inputs.height) commitSize();
+      };
+      continue;
+    }
     input.onchange = () => {
       const before = settings(draft);
       const value = options ? input.value : input.value && Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : before[name];
       const requested = {...before,[name]:value};
-      // The first dimension may have been scaled against the old second one.
-      // Recheck the intended pair, but only persist the constrained result.
-      if (dimension && pendingDimension?.expert === draft.expert && pendingDimension.name !== name)
-        requested[pendingDimension.name] = pendingDimension.value;
-      pendingDimension = null;
       draft.expert = {...draft.expert,[name]:value};
-      if (dimension) Object.assign(draft.expert,{width:requested.width,height:requested.height});
       if (name === "scheduler" && value === "manual") draft.expert.steps = 6;
       const actual = settings(draft);
-      if (dimension && actual[name] !== value)
-        pendingDimension = {expert:draft.expert,name,value};
       const changes = [];
       for (const key of fields) {
         if (requested[key] !== actual[key]) {
@@ -212,7 +232,7 @@ export function profileControls({t,more,custom,draft,el,request,render,save,read
       }
       draft.expert[name] = actual[name];
       note.textContent = sizeNote.textContent = "";
-      if (changes.length) (dimension ? sizeNote : note).textContent = t.adjusted+" "+changes.join(" · ");
+      if (changes.length) note.textContent = t.adjusted+" "+changes.join(" · ");
       if (name === "length" && value > actual.length) {
         const reason = value > maxFrames ? t.frameCap.replace("{max}",maxFrames) : t.frameRound;
         const path = [t.more,t.expert,t.field_length].join(" → ");
@@ -222,7 +242,6 @@ export function profileControls({t,more,custom,draft,el,request,render,save,read
     };
   }
   const note = el(expert,"div","","hint");
-  let pendingDimension;
   const sizeNote = el(custom,"div","","hint");
   sizeNote.setAttribute("role","status");
   note.setAttribute("role","status");
@@ -232,7 +251,6 @@ export function profileControls({t,more,custom,draft,el,request,render,save,read
     save(); render();
   };
   function choose(field,value) {
-    pendingDimension = null;
     if (field === "extended") {
       field = value === "xl" ? "size" : "seconds";
       const e = draft.expert;
@@ -263,7 +281,10 @@ export function profileControls({t,more,custom,draft,el,request,render,save,read
     warm.hidden = draft.gpu !== 32;
     for (const update of buttons) update();
     inputs.scheduler.lastElementChild.disabled = draft.mode !== "pika";
-    for (const name of fields) if (inputs[name].value !== String(s[name])) inputs[name].value = s[name];
+    for (const name of fields) {
+      if (editingSize && sizeFields.includes(name)) continue;
+      if (inputs[name].value !== String(s[name])) inputs[name].value = s[name];
+    }
   }
   async function detect() {
     try {
@@ -294,7 +315,7 @@ export function profileControls({t,more,custom,draft,el,request,render,save,read
       (pixels >= 900000 && budget < 23) || s.steps > 30 || s.loras.filter(r=>r.enabled).length > 3;
     return !heavy || cost <= completed || window.confirm(t.heavy);
   }
-  return {sync,choose,detect,confirmLoad,remember};
+  return {sync,choose,detect,confirmLoad,remember,commitSize};
 }
 
 export function readyPrompt(action) {

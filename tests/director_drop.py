@@ -193,32 +193,63 @@ with sync_playwright() as pw:
     page.locator(".sizes > button").nth(1).click()
     assert page.locator(".sizes > button").nth(1).get_attribute("aria-label") == "Medium · 576×1024 · 0.59 MP"
     assert custom.text_content() == "Custom" and page.locator(".customSize").is_hidden()
-    custom.click()
-    for i, value in enumerate(["1216","672"]):
-        field = page.locator(".customSize input").nth(i)
-        field.fill(value)
-        field.press("Enter")
-    assert run("draft().expert.width===1216 && draft().expert.height===672")
-    assert "1216×672" in custom.text_content() and custom.get_attribute("aria-pressed") == "true"
+    fields = page.locator(".customSize input")
+    width, height = fields.all()
+    size_note = page.locator(".customSize .hint")
+
+    def values():
+        return [width.input_value(), height.input_value()]
+
+    for preset, original in [(1,["576","1024"]), (2,["768","1344"])]:
+        for first in (0,1):
+            sizes.nth(preset).click()
+            custom.click()
+            assert values() == original
+            target = ["1216","672"]
+            field = fields.nth(first)
+            field.fill(target[first])
+            field.press("Shift+Tab" if first else "Tab")
+            assert fields.nth(1-first).evaluate("el=>el.matches(':focus')")
+            assert values()[first] == target[first] and values()[1-first] == original[1-first]
+            assert size_note.text_content() == "Enter both numbers. Director checks the size when you are done."
+            page.keyboard.press("Control+a")
+            page.keyboard.type(target[1-first])
+            assert values() == target
+            assert run("[draft().expert.width,draft().expert.height]") == list(map(int,original))
+            page.keyboard.press("Shift+Tab" if first else "Tab")
+            assert values() == target and size_note.text_content() == ""
+            assert run("draft().expert.width===1216 && draft().expert.height===672")
+            assert "1216×672" in custom.text_content() and custom.get_attribute("aria-pressed") == "true"
     assert sizes.nth(1).get_attribute("aria-pressed") == "false"
     sizes.nth(1).click()
     assert sizes.nth(1).get_attribute("aria-pressed") == "true"
     assert custom.get_attribute("aria-pressed") == "false" and page.locator(".customSize").is_hidden()
     assert run("draft().size==='medium' && !('width' in draft().expert) && !('height' in draft().expert)")
-    for order in [(0,1),(1,0)]:
-        sizes.nth(2).click()
-        assert run("draft().format==='9:16'")
-        assert "768×1344" in sizes.nth(2).text_content()
-        custom.click()
-        fields = page.locator(".customSize input")
-        for i in order:
-            fields.nth(i).fill(("1216","672")[i])
-            fields.nth(i).press("Enter")
-        assert [f.input_value() for f in fields.all()] == ["1216","672"]
-        assert run("draft().expert.width===1216 && draft().expert.height===672")
-        assert "1216×672" in custom.text_content()
-        sizes.nth(1).click()
-    print("Large portrait to 1216x672 in both orders OK")
+    custom.click()
+    width.fill("1216")
+    width.press("Enter")
+    assert values() == ["1088","928"]
+    assert size_note.text_content() == "Adjusted Width 1216 → 1088 · Height 1024 → 928"
+    width.press("ArrowUp")
+    width.press("ArrowUp")
+    width.press("ArrowDown")
+    assert values() == ["1089","928"]
+    width.press("Tab")
+    height.press("Tab")
+    assert values() == ["1088","928"] and "1089 → 1088" in size_note.text_content()
+    width.fill("")
+    height.fill("")
+    height.press("e")
+    height.press("Enter")
+    assert values() == ["1088","928"]
+    width.fill("9999")
+    height.fill("9999")
+    assert values() == ["9999","9999"]
+    height.press("Enter")
+    assert values() == ["1024","992"]
+    assert size_note.text_content() == "Adjusted Width 9999 → 1024 · Height 9999 → 992"
+    sizes.nth(1).click()
+    print("Custom size in both orders, Tab, Enter, arrows, invalid and oversized inputs OK")
     run("""() => {
       const expert=ui.querySelector('.profile details');
       expert.closest('.profile').closest('details').open=true;
@@ -494,6 +525,10 @@ with sync_playwright() as pw:
     wait("draft().continuedFrom?.id==='parent' && !ui.querySelector('header .primary').disabled && !ui.querySelector('main .photo img').hidden")
     assert duration.text_content() == "12.250 s · 294 frames"
     assert run("draft().photo.endsWith('continued.png') && !draft().recording && !draft().timedPhotos.length")
+    custom.click()
+    width.fill("1217")
+    height.fill("673")
+    assert values() == ["1217","673"]
     run("""() => {
       const action=ui.querySelector('textarea');
       action.value='Walk.'; action.oninput();
@@ -505,6 +540,8 @@ with sync_playwright() as pw:
     }""")
     wait("window.renderJob && ui.querySelector('pre').textContent.includes('CUDA')")
     assert run("renderJob.prompt[10].inputs.length") == 294
+    assert run("renderJob.prompt[10].inputs.width===1216 && renderJob.prompt[10].inputs.height===672")
+    assert values() == ["1216","672"]
     assert page.locator("pre").text_content().startswith(labels["memoryError"])
     print("Long Continue, non-blocking Make and memory guidance OK")
     run("""async () => {
