@@ -182,6 +182,8 @@
   "fullHelp": "SeedVR2 at 1080p.",
   "detailReady": "AI detail ready, takes a few seconds",
   "upscale": "Upscale",
+  "loadClip": "Load clip",
+  "invalidClip": "No usable Director settings found. Choose an original Director MP4 or its matching JSON file.",
   "recent": "Recent clips",
   "folder": "Open folder",
   "noClips": "No clips yet.",

@@ -131,6 +131,81 @@ def check_typing(browser, start, audio):
     print("Director capture, Latin, Cyrillic, Shift, modifiers, IME, Enter, Escape and outside keys OK")
 
 
+def check_clip_import(page, start, audio):
+    page.reload()
+    run, wait = page.evaluate, page.wait_for_function
+    run(start, audio)
+    wait("!ui.querySelector('.libraryTitle button').disabled")
+    saved = dict(id="feed1234-1234-4321-8123-123456789abc", seed=77, width=1216, height=672,
+                 length=124, mode="pika", action="Old shot", photo="H3Director/missing.png")
+    def record(data):
+        prompt = {"18":{"class_type":"BravikronH3Director","inputs":{"video":["17",0]}}}
+        return json.dumps(dict(version=1, file="old.mp4", settings=data, prompt=prompt)).encode()
+
+    def select(data):
+        with page.expect_file_chooser() as picker:
+            page.get_by_role("button", name=labels["loadClip"], exact=True).click()
+        picker.value.set_files({"name":"old.json","mimeType":"application/json","buffer":record(data)})
+
+    def drop(data, name, target="header"):
+        run("""([b64,name,target])=>{
+          files.clip=new File([Uint8Array.from(atob(b64),c=>c.charCodeAt(0))],name);
+          drag(target,['clip']);
+        }""", [base64.b64encode(data).decode(),name,target])
+
+    def ready():
+        wait("!ui.querySelector('.libraryTitle button').disabled")
+
+    select(saved)
+    ready()
+    wait("ui.querySelector('.photoNote').textContent.includes('missing.png')")
+    assert run("draft().action==='Old shot' && draft().expert.width===1216 && draft().seed===77")
+    original = run("draft()")
+    for data, name in [(record(saved).replace(b"BravikronH3Director",b"OtherNode"), "foreign.json"),
+                       (record(dict(saved,photo="../not-local.png")), "bad.json"),
+                       (b"not an mp4", "other.mp4"), (b'{"settings":{}}', "other.json")]:
+        drop(data,name)
+        ready()
+        assert run("draft()") == original and page.locator("pre").text_content() == labels["invalidClip"]
+
+    # ComfyUI stores h3_director as a numbered mdta key. Skip unrelated boxes and media.
+    u32 = lambda n: n.to_bytes(4,"big")
+    def box(key,data):
+        return u32(len(data)+8)+key+data
+    def movie(data):
+        keys = box(b"keys",u32(0)+u32(2)+box(b"mdta",b"prompt")+box(b"mdta",b"h3_director"))
+        value = box(b"data",u32(1)+u32(0)+json.dumps(data).encode())
+        meta = box(b"meta",u32(0)+keys+box(b"ilst",box(u32(2),value)))
+        return box(b"ftyp",b"isom")+box(b"mdat",bytes(128))+box(b"moov",box(b"udta",meta))
+
+    drop(movie(dict(saved,action="Embedded",photo="")), "renamed.mp4","main .photo")
+    ready()
+    assert run("draft().action==='Embedded' && !draft().photo && uploads.length===0")
+    drop(record(dict(saved,action="Dropped JSON")), "renamed.json")
+    ready()
+    assert run("draft().action==='Dropped JSON'")
+    # With metadata disabled, the library can find an older clip outside its first 30.
+    raw = box(b"ftyp",b"isom")+box(b"moov",box(b"free",b"test"))
+    run("""async ([settings,bytes])=>{
+      const {api}=await import('/scripts/api.js');
+      const original=api.fetchApi;
+      api.fetchApi=async (path,opts)=>{
+        if(path.endsWith('/clips?preferred=old.mp4'))
+          return Response.json({items:[{file:'old.mp4',settings}]});
+        if(path.startsWith('/view?')) return new Response(new Uint8Array(bytes),
+          {headers:{'Content-Length':String(bytes.length)}});
+        return original(path,opts);
+      };
+    }""",[dict(saved,action="Outside recent clips"),list(raw)])
+    drop(raw[:-1]+b"x","old.mp4")
+    ready()
+    assert run("draft().action==='Dropped JSON'")
+    drop(raw,"old.mp4")
+    ready()
+    assert run("draft().action==='Outside recent clips' && !leaks")
+    print("Load clip picker, drops, embedded MP4, verified sidecar, missing photo and rejection OK")
+
+
 with sync_playwright() as pw:
     browser = pw.chromium.launch(channel="chrome", headless=True)
     page = browser.new_page()
@@ -466,9 +541,12 @@ with sync_playwright() as pw:
     run("drag('.moments',['p','p'])")
     wait("draft().timedPhotos.length===3")
     assert page.locator(".moments .dropError").text_content() == labels["momentLimit"]
-    run("drag('.moment img',['x'])")
+    run("files.badPicture=new File(['broken'],'broken.jpg'); drag('.moment img',['badPicture'])")
     assert page.locator(".moments .dropError").text_content() == labels["badImage"]
+    original_draft = run("draft()")
     assert run("drag('header',['x']) && leaks===0 && uploads.length===4")
+    wait("ui.querySelector('pre').textContent===" + json.dumps(labels["invalidClip"]))
+    assert run("draft()") == original_draft
     run("drag('.recording button',['p'])")
     assert page.locator(".recording small").text_content() == labels["recordingTypes"]
     run("drag('.recording button',['a'])")
@@ -804,6 +882,7 @@ with sync_playwright() as pw:
     open_writer([{"provider":"ComfyUI","name":long_name}])
     check_dropdown(model)
     print("More links and narrow dropdowns OK")
+    check_clip_import(page, start, audio)
     check_typing(browser, start, audio)
     browser.close()
     print("Director file drops, validation, busy guard, row order and pickers OK")

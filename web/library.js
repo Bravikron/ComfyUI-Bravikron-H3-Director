@@ -106,6 +106,7 @@ export function createLibrary({t,el,main,ui,read,write,request,fail,clearError,r
   const library = el(ui,"section","","library");
   const title = el(library,"div","","libraryTitle");
   el(title,"b",t.recent);
+  const loadClip = el(title,"button",t.loadClip);
   const remove = el(title,"button",t.delete,"delete");
   let deleting = false;
   const folder = el(title,"button",t.folder);
@@ -118,7 +119,7 @@ export function createLibrary({t,el,main,ui,read,write,request,fail,clearError,r
     empty.hidden = !!selected;
     controls.hidden = player.hidden = caption.hidden = buttons.hidden = reason.hidden = !selected;
     remove.hidden = !s;
-    remove.disabled = isBusy() || deleting || joining;
+    loadClip.disabled = remove.disabled = isBusy() || deleting || joining;
     use.disabled = !s || isBusy() || !!selected?.joined;
     next.disabled = use.disabled || deleting;
     joinTools.hidden = join.hidden = !selected?.canJoin;
@@ -443,5 +444,5 @@ export function createLibrary({t,el,main,ui,read,write,request,fail,clearError,r
     if (popup.open) chooseMethod(method);
     update();
   }
-  return {clearViewer,restoreViewer,update,refresh,close,begin,poll,finish,popup,actions,refreshSeed,setSeedExtension};
+  return {loadClip,clearViewer,restoreViewer,update,refresh,close,begin,poll,finish,popup,actions,refreshSeed,setSeedExtension};
 }

@@ -2,6 +2,7 @@ import { createDownloads } from "./downloads.js";
 import { createWriter } from "./writer.js";
 import { readyPrompt, missingTriggers, addTrigger, sizes, modes, settings, profileControls, graph, cleanClipName, byTime, nextMoment, checkMoments,
   dimensions, syncChoice, maxSeconds, memoryWarning, restoreTiming } from "./profiles.js";
+import { clipSettings } from "./clip_settings.js";
 import { createLibrary } from "./library.js";
 import { getText, cancelText } from "./get_text.js";
 import { app } from "../../scripts/app.js";
@@ -92,10 +93,15 @@ function director(t) {
     const target = busy ? null : path.find(node => dropTargets.has(node) && !node.disabled);
     if (event.type === "drop" || event.type === "dragleave") {
       highlight(null);
-      if (event.type === "drop" && target && data.files.length)
-        dropTargets.get(target)(Array.from(data.files));
+      if (event.type !== "drop" || !data.files.length) return;
+      const file = data.files[0];
+      if (data.files.length === 1 && /\.(json|mp4)$/i.test(file.name)) loadClip(file);
+      else if (target) dropTargets.get(target)(Array.from(data.files));
     } else {
-      data.dropEffect = target ? "copy" : "none";
+      // Browsers hide filenames until drop. Allow a clip anywhere in the dialog.
+      const clip = !library.loadClip.disabled && data.items.length === 1 &&
+        ["","application/json","video/mp4","application/octet-stream"].includes(data.items[0].type);
+      data.dropEffect = target || clip ? "copy" : "none";
       highlight(target);
     }
   }
@@ -935,6 +941,28 @@ function director(t) {
     onProgress:percent => { dock.textContent = percent == null ? "Director" : "Director · "+percent+"%"; },
     clearError:() => { error.textContent = ""; },
     remember:profile.remember,isBusy:() => !!job || !!textTask || busy || !loaded});
+  const clipPicker = el(ui,"input");
+  clipPicker.type = "file";
+  clipPicker.accept = ".json,.mp4";
+  clipPicker.hidden = true;
+  library.loadClip.onclick = () => clipPicker.click();
+  clipPicker.onchange = () => {
+    const file = clipPicker.files[0];
+    clipPicker.value = "";
+    if (file) loadClip(file);
+  };
+  async function loadClip(file) {
+    if (library.loadClip.disabled) return;
+    busy = true;
+    update();
+    try {
+      const saved = await clipSettings(file,request,path=>api.fetchApi(path,{cache:"no-store"}));
+      await restore(saved);
+    } catch {
+      error.textContent = t.invalidClip;
+      error.scrollIntoView({block:"nearest"});
+    } finally { busy = false; update(); }
+  }
   const status = el(left,"footer");
   status.setAttribute("role","status");
   const lastSeed = el(left,"div","","previous");
