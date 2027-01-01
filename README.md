@@ -276,7 +276,7 @@ Every GPU profile supports 73 to 345 frames. Choose 3, 5, 7 or 10 seconds, or en
 
 Each size shows its resolution and megapixels. Choose **Custom** and enter width and height in pixels. Use Tab to move from width to height. Director checks both numbers together when you leave the pair, press Enter or click **Make**. An empty or invalid field reverts to its last valid value. If Director adjusts the size, it shows the requested and final values and explains why. Choose a size preset to clear the custom dimensions. On 24 GB or 32 GB+ profiles, More also offers XL and shortcuts for 12 and 14 seconds.
 
-With **Custom**, the selected format stays highlighted only if the final dimensions match its ratio exactly. For example, 1216 × 672 leaves the 16:9 button unlit.
+With **Custom**, the selected format stays highlighted if the final aspect ratio is within 3% of it. For example, 1216 × 672 keeps 16:9 highlighted, while a square frame does not.
 
 **Still untested by us** — XL, Expert and Full AI upscaling.
 

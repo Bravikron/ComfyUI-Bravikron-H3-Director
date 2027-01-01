@@ -145,14 +145,17 @@ export function dimensions({width,height}) {
   return width+"×"+height+" · "+(width*height/1e6).toFixed(2)+" MP";
 }
 
+export function matchesFormat({width,height},format) {
+  const [x,y] = format.split(":").map(Number);
+  return Math.abs(width*y - height*x)*100 <= height*x*3;
+}
+
 export function syncChoice(button,draft,key,value,t) {
   const e = draft.expert;
   const override = key === "size" ? e.width || e.height : key === "seconds" && e.length;
   let pressed = !override && draft[key] === value;
   if (pressed && key === "format" && (e.width || e.height)) {
-    const {width,height} = settings(draft);
-    const [x,y] = value.split(":").map(Number);
-    pressed = width*y === height*x;
+    pressed = matchesFormat(settings(draft),value);
   }
   button.setAttribute("aria-pressed",String(pressed));
   if (key === "size") {

@@ -280,7 +280,7 @@ with sync_playwright() as pw:
         assert cell in readme.split(heading)[1].split("###")[0]
     video = "https://youtu.be/pzSDDa9tiBQ"
     assert video in readme and manual.locator(f'a[href="{video}"]').count() == 1
-    for phrase in ("Minimize", "Load clip", "1216 × 672 leaves"):
+    for phrase in ("Minimize", "Load clip", "1216 × 672 keeps 16:9 highlighted"):
         assert phrase in manual.locator("main").inner_text() and phrase in readme
     manual.close()
     print("Fresh labels, guide and guide image after reload OK")
