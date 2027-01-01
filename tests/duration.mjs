@@ -1,13 +1,23 @@
 import {strict as assert} from "node:assert";
 import {readFileSync} from "node:fs";
 import {settings, graph, nextMoment, checkMoments, maxSeconds, memoryWarning,
-  restoreTiming, supportedFrames, dimensions} from "../web/profiles.js";
+  restoreTiming, supportedFrames, dimensions, syncChoice} from "../web/profiles.js";
 
 const t = JSON.parse(readFileSync(new URL("../web/en.json",import.meta.url)));
 const draft = {mode:"pika",gpu:12,format:"9:16",size:"medium",seconds:5,expert:{},
   loras:[],speech:"",action:"Walk.",photo:"first.png",lastPhoto:"last.png",timedPhotos:[]};
 assert.equal(dimensions(settings(draft)),"576×1024 · 0.59 MP");
 assert.equal(dimensions(settings({...draft,format:"16:9",gpu:24,size:"large"})),"1184×672 · 0.80 MP");
+for (const [format,expert,expected] of [
+  ["9:16",{},true], ["9:16",{width:576,height:1024},true],
+  ["9:16",{width:1216,height:672},false], ["16:9",{width:1216,height:672},false],
+  ["16:9",{width:1024,height:576},true], ["1:1",{width:641,height:640},true],
+  ["2:3",{width:640,height:960},true]
+]) {
+  const button = {setAttribute(key,state) { this[key]=state; }};
+  syncChoice(button,{...draft,format,expert},"format",format,t);
+  assert.equal(button["aria-pressed"],String(expected));
+}
 for (let frame=73;frame<345;frame+=17) {
   assert.equal(supportedFrames(frame+8.49),frame);
   assert.equal(supportedFrames(frame+8.5),frame+17);

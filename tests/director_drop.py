@@ -319,6 +319,7 @@ with sync_playwright() as pw:
             assert run("[draft().expert.width,draft().expert.height]") == list(map(int,original))
             page.keyboard.press("Shift+Tab" if first else "Tab")
             assert values() == target and size_note.text_content() == ""
+            assert not page.locator('.compact .row:first-child button[aria-pressed="true"]').count()
             assert run("draft().expert.width===1216 && draft().expert.height===672")
             assert "1216×672" in custom.text_content() and custom.get_attribute("aria-pressed") == "true"
     assert sizes.nth(1).get_attribute("aria-pressed") == "false"
@@ -326,6 +327,7 @@ with sync_playwright() as pw:
     assert sizes.nth(1).get_attribute("aria-pressed") == "true"
     assert custom.get_attribute("aria-pressed") == "false" and page.locator(".customSize").is_hidden()
     assert run("draft().size==='medium' && !('width' in draft().expert) && !('height' in draft().expert)")
+    assert page.locator('.compact .row:first-child button[aria-pressed="true"]').count() == 1
     custom.click()
     width.fill("1216")
     width.press("Enter")

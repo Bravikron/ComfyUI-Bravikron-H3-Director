@@ -148,7 +148,13 @@ export function dimensions({width,height}) {
 export function syncChoice(button,draft,key,value,t) {
   const e = draft.expert;
   const override = key === "size" ? e.width || e.height : key === "seconds" && e.length;
-  button.setAttribute("aria-pressed",String(!override && draft[key] === value));
+  let pressed = !override && draft[key] === value;
+  if (pressed && key === "format" && (e.width || e.height)) {
+    const {width,height} = settings(draft);
+    const [x,y] = value.split(":").map(Number);
+    pressed = width*y === height*x;
+  }
+  button.setAttribute("aria-pressed",String(pressed));
   if (key === "size") {
     const pixels = dimensions(defaults({...draft,size:value}));
     button.textContent = t[value]+(value === "xl" ? " · " : "\n")+pixels;
