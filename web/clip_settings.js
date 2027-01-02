@@ -108,10 +108,19 @@ function validate(s) {
   return s;
 }
 
+// Older ComfyUI prompts contain bare Python float constants in is_changed.
+function parseRecord(source) {
+  let quoted = false;
+  return JSON.parse(source.replace(/\\[\s\S]|"|NaN|-?Infinity/g, token => {
+    if (token === '"') quoted = !quoted;
+    return quoted || token === '"' || token.startsWith("\\") ? token : "null";
+  }));
+}
+
 export async function clipSettings(file,request,view) {
   if (/\.json$/i.test(file.name)) {
     check(file.size<=maxRecord);
-    const record = JSON.parse(await file.text());
+    const record = parseRecord(await file.text());
     check(record.version===1 && !record.joined && typeof record.file==="string" && /\.mp4$/i.test(record.file));
     // Director saves its own output node in the sidecar, including early releases.
     check(record.prompt && Object.values(record.prompt).some(node=>node?.class_type==="BravikronH3Director"));

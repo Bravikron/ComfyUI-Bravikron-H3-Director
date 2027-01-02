@@ -5,6 +5,8 @@ from time import perf_counter
 import gc
 import ipaddress
 import json
+import logging
+import math
 import os
 from functools import lru_cache
 from contextlib import suppress
@@ -72,6 +74,16 @@ def saved_video(directory, job):
     return matches[0]
 
 
+def _json_safe(value):
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {key: _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item) for item in value]
+    return value
+
+
 def publish(temp, fallback, label, data):
     """Give a finished video its name and settings file. Never overwrite either."""
     root = temp.parent
@@ -83,21 +95,31 @@ def publish(temp, fallback, label, data):
             if not label:
                 raise FileExistsError(clip.name)
             continue
-        body = json.dumps({**data, "file": clip.name}, ensure_ascii=False, indent=2)
+        created = False
         try:
+            body = json.dumps(_json_safe({**data, "file": clip.name}), ensure_ascii=False,
+                              indent=2, allow_nan=False)
             # The settings file reserves the name: rename() replaces files on Linux.
             with side.open("x", encoding="utf-8") as stream:
+                created = True
                 stream.write(body)
         except FileExistsError:
             if not label:
                 raise
             continue
-        except OSError:
-            with suppress(OSError):
-                side.unlink()
-            if not label:
-                raise
-            break
+        except Exception as exc:
+            if created:
+                with suppress(OSError):
+                    side.unlink()
+            if label and isinstance(exc, OSError):
+                break
+            logging.exception("Could not save Director settings to %s", side)
+            if temp.suffix == ".mp4":
+                return temp
+            # Join and upscale remove their temporary files in finally.
+            clip.touch(exist_ok=False)
+            temp.replace(clip)
+            return clip
         try:
             if clip != temp:
                 temp.rename(clip)

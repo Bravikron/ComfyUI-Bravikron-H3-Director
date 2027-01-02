@@ -185,10 +185,10 @@ def check_clip_import(page, start, audio):
         prompt = {"18":{"class_type":"BravikronH3Director","inputs":{"video":["17",0]}}}
         return json.dumps(dict(version=1, file="old.mp4", settings=data, prompt=prompt)).encode()
 
-    def select(data):
+    def select(file):
         with page.expect_file_chooser() as picker:
             page.get_by_role("button", name=labels["loadClip"], exact=True).click()
-        picker.value.set_files({"name":"old.json","mimeType":"application/json","buffer":record(data)})
+        picker.value.set_files(file)
 
     def drop(data, name, target="header"):
         run("""([b64,name,target])=>{
@@ -199,12 +199,26 @@ def check_clip_import(page, start, audio):
     def ready():
         wait("!ui.querySelector('.libraryTitle button').disabled")
 
-    select(saved)
+    # An anonymized ComfyUI export saved by Director 70f8d7b.
+    legacy = Path(__file__).with_name("legacy_clip.json")
+    raw = legacy.read_bytes()
+    speech = json.loads(raw)["settings"]["speech"]
+    select(legacy)
+    ready()
+    assert run("draft().speech") == speech
+    select({"name":"old.json","mimeType":"application/json","buffer":record(saved)})
     ready()
     wait("ui.querySelector('.photoNote').textContent.includes('missing.png')")
     assert run("draft().action==='Old shot' && draft().expert.width===1216 && draft().seed===77")
+    drop(raw, legacy.name)
+    ready()
+    assert run("draft().speech") == speech
+    drop(raw.replace(b"NaN", b"Infinity, -Infinity"), legacy.name)
+    ready()
+    assert run("draft().speech") == speech.replace("NaN", "Infinity, -Infinity")
     original = run("draft()")
-    for data, name in [(record(saved).replace(b"BravikronH3Director",b"OtherNode"), "foreign.json"),
+    for data, name in [(raw[:-1], "truncated.json"),
+                       (record(saved).replace(b"BravikronH3Director",b"OtherNode"), "foreign.json"),
                        (record(dict(saved,photo="../not-local.png")), "bad.json"),
                        (b"not an mp4", "other.mp4"), (b'{"settings":{}}', "other.json")]:
         drop(data,name)

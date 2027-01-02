@@ -39,6 +39,29 @@ class TestJoin(unittest.TestCase):
         self.root = media.folder()
         self.root.mkdir(parents=True)
 
+    def test_publish_strict_json(self):
+        record = json.loads(Path(__file__).with_name("legacy_clip.json").read_bytes())
+        changed = record["prompt"]["18"]["is_changed"]
+        self.assertTrue(np.isnan(changed[0]))
+        changed.extend([float("inf"), -float("inf")])
+        clip = media.publish(self.make("source"), "source", "Robot", record)
+        saved = json.loads(clip.with_suffix(".json").read_bytes(), parse_constant=self.fail)
+        self.assertEqual(saved["prompt"]["18"]["is_changed"], [None, None, None])
+        self.assertEqual(saved["settings"], record["settings"])
+        self.assertTrue(np.isnan(changed[0]))
+
+    def test_publish_keeps_video_on_json_error(self):
+        record = json.loads(Path(__file__).with_name("legacy_clip.json").read_bytes())
+        record["prompt"]["18"]["inputs"]["unsupported"] = object()
+        for suffix in (".mp4", ".part", ".partial"):
+            temp = self.make("source").rename(self.root / ("temp" + suffix))
+            video = temp.read_bytes()
+            with self.assertLogs(level="ERROR"):
+                clip = media.publish(temp, "fallback", "Robot", record)
+            self.assertEqual(clip.suffix, ".mp4")
+            self.assertEqual(clip.read_bytes(), video)
+            self.assertFalse(clip.with_suffix(".json").exists())
+
     def side(self, path, parent=None):
         data = {"file": path.name, "settings": {"id": str(uuid4())}}
         if parent:
