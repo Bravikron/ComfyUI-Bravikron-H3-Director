@@ -216,6 +216,30 @@ def check_clip_import(page, start, audio):
     drop(raw.replace(b"NaN", b"Infinity, -Infinity"), legacy.name)
     ready()
     assert run("draft().speech") == speech.replace("NaN", "Infinity, -Infinity")
+
+    def recording(path):
+        track = json.dumps(dict(file=path, name="audio.wav", duration=1)).encode()
+        return raw.replace(b'"recording": null', b'"recording": ' + track)
+
+    for path in ["audio/voice.wav", "audio/session/audio.wav", "audio/voice.mp3",
+                 "audio/session/audio.m4a", "audio/voice.FLAC"]:
+        drop(recording(path), legacy.name)
+        ready()
+        assert run("draft().recording.file") == path
+        assert run("""async () => {
+          const {graph,settings} = await import('/extensions/director/profiles.js');
+          return graph(settings(draft()),'BravikronH3Director').recording.inputs.audio;
+        }""") == path
+    original = run("draft()")
+    for path in ["audio/../voice.wav", "audio/./voice.wav", "audio/a..b.wav", "audio/C:/voice.wav",
+                 "audio/a:b.wav", r"audio/a\b.wav", "other/voice.wav", "/audio/voice.wav",
+                 "audio/a/b/voice.wav", "audio//voice.wav", "audio/voice.ogg"]:
+        drop(recording(path), legacy.name)
+        ready()
+        assert run("draft()") == original and page.locator("pre").text_content() == labels["invalidClip"]
+
+    drop(raw, legacy.name)
+    ready()
     original = run("draft()")
     for data, name in [(raw[:-1], "truncated.json"),
                        (record(saved).replace(b"BravikronH3Director",b"OtherNode"), "foreign.json"),
