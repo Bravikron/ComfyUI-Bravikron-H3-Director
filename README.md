@@ -2,17 +2,25 @@
 
 ## What's new in 0.14.0 beta
 
-- Continue carries motion and sound across the cut. You can edit the last words heard at the start.
-- Redo tries the selected shot again from the same start.
-- Join preserves the new frames and smooths small brightness changes at the cut.
+- Continue now carries motion and sound across the cut. A sentence can start in one clip and finish in the next.
+- Redo tries a shot again from the same start. Thanks to realbosrat for the idea!
+- Minimize keeps Director running while you work in ComfyUI.
+- Load clip brings back any older shot from its MP4 or JSON file. You can also drop the file into Director.
+- Join keeps the new frames and smooths small brightness changes at the cut.
 
 ## About Director
 
 **Director is free and always will be.**
 
+Top pick in Zhenzhen's AI Radar, MiniMax H3 report, 30 December 2026 (version 0.12.0).
+
 Use **ComfyUI 0.48.2** (the version we tested) or a newer version with built-in MiniMax H3 support. Allow about **39 GB of free disk space** for the models, or **43 GB with SeedVR2**. Leave extra room for your clips.
 
-[![Orange robot holding a sign that says Bravikron H3 Director](web/cover.jpg)](https://bravikron.com/h3-director/)
+[![Small rusty yellow robot running toward six glowing doors, with the title Bravikron H3 Director](web/cover.jpg)](https://bravikron.com/h3-director/)
+
+[Watch the music video](https://youtu.be/r0-75bjBQA0)
+
+Every shot made with Director on one RTX 5060 Ti 16 GB. Music made with ACE-Step 1.5.
 
 [Watch on YouTube](https://youtu.be/pzSDDa9tiBQ) · [Watch the demo](https://bravikron.com/h3-director/) · [See it on Civitai](https://civitai.com/models/3096020/bravikron-h3-director)
 
@@ -140,7 +148,7 @@ The usual **Run** still opens Director with the connected text. Both methods ask
 
 **Background sound (optional).** Describe the sounds around the scene, such as rain on a window. For a standard Action without a recording, blank Background sound means “Natural ambient sound”, not silence. Blank Dialogue asks for no speech.
 
-**Continue** uses the last 22 frames and their sound to start a separate clip. Director trims that opening and the extra frames at the end. A 124-frame clip takes 158 frames to generate. The duration and timed photos refer to the saved clip. Progress shows the number of frames generated.
+**Continue** uses the last 22 frames and their sound to start a separate clip. Continue takes longer than a regular clip because it also generates the frames shared by both clips. Director trims that opening and the extra frames at the end. A 124-frame clip takes 158 frames to generate. The duration and timed photos refer to the saved clip. Progress shows the number of frames generated.
 
 If the previous clip has dialogue and ends with sound, check the field above Dialogue. Director suggests the last two words when the ending is close in volume to the loudest parts of the clip. Quieter background sound leaves the field empty. Add, edit or clear the words you hear, then type the new line in Dialogue. Director marks a silent opening automatically.
 
@@ -230,6 +238,8 @@ We ran the tests in this table on an RTX 5060 Ti with 16 GB of VRAM. Each 10-sec
 | Task | Time |
 | --- | --- |
 | Pika, text only, 9:16 Medium, 5 s | 152 s |
+| Pika, one photo, 16:9 Large, 5 s | 385 s |
+| Pika, Continue, 16:9 Large, 5 s (158 frames generated) | 11 min 35 s, one run |
 | Pika, first and last frame, 16:9 Medium, 7 s, with dialogue | 298 s |
 | Pika, Medium (0.59 MP), 10 s (243 frames) | 7 min 46 s |
 | Pika, Large (1.03 MP), 10 s (243 frames) | 20 min 27 s |
@@ -288,10 +298,6 @@ With **Custom**, the selected format stays highlighted if the final aspect ratio
 
 [0.14.0 beta](#whats-new-in-0140-beta)
 
-### 0.13.2 beta
-
-- **Minimize** keeps Director running while you work in ComfyUI. The button near the bottom left shows progress, Ready or Error.
-- **Load clip** restores a shot from a Director MP4 or JSON file. You can also drop the file anywhere in Director.
 - **Custom** keeps the selected format highlighted when the final aspect ratio is within 3% of it.
 - Director refreshes its labels and guide after updates.
 
